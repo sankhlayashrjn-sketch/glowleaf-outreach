@@ -1,0 +1,62 @@
+"use client";
+import { useState } from "react";
+import { call, Feedback, useAction } from "./actions";
+
+/** Escalation decision: Approve request / Refuse request / Write my own reply (PROMPT.md 5.1). */
+export function EscalationDecision({ campaignId, inviteId, request, note }: {
+  campaignId: number; inviteId: string; request?: string; note?: string;
+}) {
+  const { busy, error, note: done, run } = useAction();
+  const [own, setOwn] = useState(false);
+  const [text, setText] = useState("");
+  const url = `/api/campaigns/${campaignId}/invites/${encodeURIComponent(inviteId)}/decision`;
+  const decide = (decision: string, t?: string) =>
+    run(() => call(url, { decision, text: t }), () => "Reply drafted. The invite is open again and waits for the creator.");
+
+  return (
+    <div className="escalation" style={{ gridColumn: "1 / -1", padding: "4px 0 14px" }}>
+      {(note || request) && (
+        <div className="alert warn" style={{ marginBottom: 12 }}>
+          <strong>What the creator asked for:</strong> {note || ""}
+          {request && <div className="prewrap muted" style={{ marginTop: 6 }}>“{request}”</div>}
+        </div>
+      )}
+      <div className="row-actions" style={{ marginTop: 0 }}>
+        <button className="btn primary sm" disabled={busy} onClick={() => decide("approve")}>Approve request</button>
+        <button className="btn sm" disabled={busy} onClick={() => decide("refuse")}>Refuse request</button>
+        <button className="btn ghost sm" disabled={busy} onClick={() => setOwn((v) => !v)} aria-expanded={own}>Write my own reply</button>
+      </div>
+      {own && (
+        <div style={{ marginTop: 12 }}>
+          <label className="field">
+            <span>Your reply to the creator</span>
+            <textarea className="input" value={text} onChange={(e) => setText(e.target.value)}
+              placeholder="Write the reply. The invite ID, fee and deadline are added for you." />
+          </label>
+          <button className="btn primary sm" disabled={busy || !text.trim()} onClick={() => decide("own", text)}>Send my reply</button>
+        </div>
+      )}
+      <Feedback error={error} note={done} />
+    </div>
+  );
+}
+
+/** Manager status change: CONFIRMED → DECLINED (creator backed out). Two clicks, so it isn't done by accident. */
+export function MarkDeclined({ campaignId, inviteId }: { campaignId: number; inviteId: string }) {
+  const { busy, error, run } = useAction();
+  const [sure, setSure] = useState(false);
+  const url = `/api/campaigns/${campaignId}/invites/${encodeURIComponent(inviteId)}/status`;
+  return (
+    <>
+      {sure ? (
+        <>
+          <button className="btn danger sm" disabled={busy} onClick={() => run(() => call(url, { status: "DECLINED" }))}>Yes, mark declined</button>
+          <button className="btn ghost sm" onClick={() => setSure(false)}>Cancel</button>
+        </>
+      ) : (
+        <button className="btn ghost sm" onClick={() => setSure(true)}>Creator backed out</button>
+      )}
+      {error && <span className="muted" role="alert">{error}</span>}
+    </>
+  );
+}

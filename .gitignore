@@ -1,0 +1,10 @@
+node_modules
+.next
+.env*
+!.env.example
+next-env.d.ts
+*.log
+.design
+Glowleaf_Claude_Code_Prompt_v2.md
+.claude/
+.vercel

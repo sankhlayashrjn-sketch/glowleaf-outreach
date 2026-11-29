@@ -1,0 +1,181 @@
+// What the manager does in the app (PROMPT.md 5.1, 5.2, 7.3, 9 and guardrails 8-14, 18-25).
+import { draftEmail, type DraftInput } from "./drafter";
+import { afterManualSend, dispatch, lessonsFor, loadCreators, loadInvites, prepare, saveInvite, type Deps } from "./engine";
+import { sendReviewed } from "./outbox";
+import { ensureSchema, sql } from "./schema";
+
+export type Result = { ok: true; [k: string]: unknown } | { ok: false; error: string; status?: number };
+
+// ---------- escalation decisions (5.1) ----------
+
+export type Decision = "approve" | "refuse" | "own";
+
+/**
+ * Approve request / Refuse request / Write my own reply. Agent R drafts the reply from the decision,
+ * code checks it, and the invite continues under the same fee rules (a deal still needs a clear yes to a fee).
+ */
+export async function decideEscalation(
+  deps: Deps, o: { campaignId: number; inviteId: string; decision: Decision; text?: string },
+): Promise<Result> {
+  await ensureSchema();
+  const inv = (await loadInvites(o.campaignId)).find((i) => i.inviteId === o.inviteId);
+  if (!inv) return { ok: false, error: `Invite ${o.inviteId} not found.`, status: 404 };
+  if (inv.status !== "ESCALATED") return { ok: false, error: `${o.inviteId} is ${inv.status}, not waiting for an escalation decision.`, status: 409 };
+  const c = (await loadCreators(o.campaignId)).get(inv.creatorId)!;
+  if (c.optedOut) return { ok: false, error: `${c.name} asked not to be emailed again, so no reply can be sent.`, status: 409 };
+
+  const last = await sql()`SELECT body FROM replies WHERE campaign_id = ${o.campaignId} AND invite_id = ${o.inviteId}
+    AND list = 'processed' ORDER BY id DESC LIMIT 1`;
+  const request = (last[0]?.body as string | undefined)?.slice(0, 300) ?? "the creator's request";
+
+  // Draft first: if the manager's own words fail the checks, nothing changes.
+  const p = await prepare(deps, "decision", c, [{ inv, fee: inv.currentOffer }], c.email,
+    { decision: o.decision, ownText: o.text }, o.decision === "own");
+  if (!p) return { ok: false, error: "The reply could not be drafted." };
+  if ("blocked" in p) return { ok: false, error: p.blocked, status: 422 };
+
+  inv.status = "OPEN"; inv.waitingKind = "decision"; inv.waitingSince = null; inv.reminderSent = false;
+  if (o.decision === "approve") inv.approvedNote = request;
+  await saveInvite(inv);
+  await deps.store.audit("manager", `escalation_${o.decision}`, inv.inviteId, request).catch(() => {});
+  await dispatch(deps, p);
+  return { ok: true, inviteId: inv.inviteId, status: inv.status };
+}
+
+// ---------- status change (5.2) ----------
+
+/** CONFIRMED → DECLINED when a creator backs out. No second summary is sent. */
+export async function changeStatus(
+  deps: Deps, o: { campaignId: number; inviteId: string; to: string },
+): Promise<Result> {
+  await ensureSchema();
+  if (o.to !== "DECLINED") return { ok: false, error: "Only CONFIRMED → DECLINED is allowed.", status: 400 };
+  const inv = (await loadInvites(o.campaignId)).find((i) => i.inviteId === o.inviteId);
+  if (!inv) return { ok: false, error: `Invite ${o.inviteId} not found.`, status: 404 };
+  if (inv.copyOf) return { ok: false, error: `${o.inviteId} copies ${inv.copyOf}. Change ${inv.copyOf} instead.`, status: 409 };
+  if (inv.status !== "CONFIRMED") return { ok: false, error: `${o.inviteId} is ${inv.status}. Only a CONFIRMED invite can be changed to DECLINED.`, status: 409 };
+  const oldFee = inv.fee;
+  inv.status = "DECLINED"; inv.fee = null;
+  await saveInvite(inv); // copies follow
+  await deps.store.audit("manager", "status_change", inv.inviteId, `CONFIRMED (${oldFee}) → DECLINED`).catch(() => {});
+  return { ok: true, inviteId: inv.inviteId, status: inv.status };
+}
+
+// ---------- lessons (7.3, guardrails 8-14) ----------
+
+const EXTRA = /\b(exclusiv\w*|fees?|prices?|rates?|budget|rupees?|inr|rs)\b|ad[\s-]?(usage|reuse|rights)|usage rights|whitelist|free products?|₹/i;
+
+/** A lesson may only be about wording, tone and layout, and carry nobody's personal details. */
+export function safeLesson(text: string, names: string[]): string | null {
+  const t = text.replace(/\s+/g, " ").trim();
+  if (!t || t.length > 300) return null;
+  if (/\d/.test(t) || /@/.test(t) || EXTRA.test(t)) return null;
+  for (const n of names) for (const part of n.split(/\s+/)) if (part.length > 2 && new RegExp(`\\b${part}\\b`, "i").test(t)) return null;
+  return t;
+}
+
+async function saveLesson(
+  deps: Deps, o: { emailType: string; before: string; after: string; notes: string; editor: string; names: string[] },
+): Promise<string> {
+  let lesson: string | null = null;
+  try { if (deps.lesson) lesson = safeLesson(await deps.lesson(o.emailType, o.before, o.after, o.notes), o.names); } catch { /* fall back */ }
+  lesson ??= safeLesson(o.notes ? `When writing ${o.emailType} emails: ${o.notes}` : "", o.names)
+    ?? `For ${o.emailType} emails, follow the wording and tone of the manager's edited version.`;
+  await sql()`INSERT INTO lessons (email_type, before_text, after_text, lesson, editor)
+    VALUES (${o.emailType}, ${o.before}, ${o.after}, ${lesson}, ${o.editor})`;
+  await deps.store.audit(o.editor, "lesson_saved", null, `${o.emailType}: ${lesson}`).catch(() => {});
+  return lesson;
+}
+
+async function namesFor(campaignId: number | null): Promise<string[]> {
+  if (!campaignId) return [];
+  return [...(await loadCreators(campaignId)).values()].map((c) => c.name);
+}
+
+export async function listLessons() {
+  await ensureSchema();
+  return sql()`SELECT id, email_type, lesson, before_text, after_text, editor, active, created_at FROM lessons ORDER BY id DESC`;
+}
+
+/** Guardrail 14: the manager can view, edit, switch off or delete any lesson. Edits pass the same safety check. */
+export async function updateLesson(deps: Deps, id: number, p: { lesson?: string; active?: boolean }): Promise<Result> {
+  await ensureSchema();
+  const db = sql();
+  if (p.lesson !== undefined) {
+    const t = safeLesson(p.lesson, []);
+    if (!t) return { ok: false, error: "A lesson can only be about wording, tone or layout: no numbers, fees, email addresses or extra terms.", status: 422 };
+    await db`UPDATE lessons SET lesson = ${t} WHERE id = ${id}`;
+  }
+  if (p.active !== undefined) await db`UPDATE lessons SET active = ${p.active} WHERE id = ${id}`;
+  await deps.store.audit("manager", "lesson_updated", null, `lesson ${id}`).catch(() => {});
+  return { ok: true };
+}
+
+export async function deleteLesson(deps: Deps, id: number): Promise<Result> {
+  await ensureSchema();
+  await sql()`DELETE FROM lessons WHERE id = ${id}`;
+  await deps.store.audit("manager", "lesson_deleted", null, `lesson ${id}`).catch(() => {});
+  return { ok: true };
+}
+
+// ---------- review queue (9) ----------
+
+export async function reviewQueue() {
+  await ensureSchema();
+  return sql()`SELECT id, campaign_id, invite_id, kind, intended_to, subject, body, created_at FROM emails
+    WHERE state = 'pending_review' ORDER BY id`;
+}
+
+/** The manager presses Send, optionally after editing. "Remember this" turns the edit into a lesson. */
+export async function sendFromReview(
+  deps: Deps, o: { emailId: number; body?: string; remember?: boolean; editor?: string },
+): Promise<Result> {
+  const editor = o.editor ?? "manager";
+  const row = await deps.store.getEmail(o.emailId);
+  if (!row) return { ok: false, error: "Email not found.", status: 404 };
+  if (row.state !== "pending_review") return { ok: false, error: "This email was already handled.", status: 409 };
+  const edited = o.body !== undefined && o.body.trim() !== "" && o.body !== row.body;
+
+  // An edited body is the manager's own wording, but it must still keep the fixed parts (guardrail 16).
+  if (edited) {
+    const input = row.draftInput as DraftInput | null;
+    if (input) {
+      const fees = input.invites.filter((v) => v.fee !== null).map((v) => `₹${v.fee!.toLocaleString("en-IN")}`);
+      const missing = [...input.invites.map((v) => v.inviteId), ...(["invite", "counter", "confirm", "reminder", "decision"].includes(input.kind) ? fees : [])]
+        .filter((s) => !o.body!.includes(s));
+      if (missing.length) return { ok: false, error: `Please keep these fixed details in the email: ${missing.join(", ")}.`, status: 422 };
+    }
+  }
+
+  const r = await sendReviewed(deps.store, deps.sender, deps.env, o.emailId, edited ? o.body : undefined, editor);
+  await afterManualSend(o.emailId).catch(() => {});
+  let lesson: string | undefined;
+  if (o.remember && edited && row.mode === "review") // guardrails 12, 22
+    lesson = await saveLesson(deps, { emailType: row.kind, before: row.body, after: o.body!, notes: "", editor, names: await namesFor(row.campaignId) });
+  return r.state === "sent" ? { ok: true, state: r.state, lesson } : { ok: false, error: r.error ?? "Send failed.", status: 502 };
+}
+
+/** Redraft with notes: Agent R rewrites, the same checks run, and it goes back to review (guardrails 23-25). */
+export async function redraft(
+  deps: Deps, o: { emailId: number; notes: string; remember?: boolean; editor?: string },
+): Promise<Result> {
+  const editor = o.editor ?? "manager";
+  const row = await deps.store.getEmail(o.emailId);
+  if (!row) return { ok: false, error: "Email not found.", status: 404 };
+  if (row.state !== "pending_review") return { ok: false, error: "Only emails waiting for review can be redrafted.", status: 409 };
+  if (!o.notes.trim()) return { ok: false, error: "Please write what to change.", status: 400 };
+  const input = row.draftInput as DraftInput | null;
+  if (!input) return { ok: false, error: "This email can't be redrafted.", status: 409 };
+
+  const d = await draftEmail({ ...input, notes: o.notes, lessons: await lessonsFor(input.kind) }, deps.writer, true);
+  if (!d.ok) {
+    await deps.store.audit(editor, "redraft_blocked", row.inviteId, d.reason).catch(() => {});
+    return { ok: false, error: d.reason, status: 422 };
+  }
+  await deps.store.updateEmail(row.id, { subject: d.subject, body: d.body });
+  await deps.store.audit(editor, "redraft", row.inviteId, o.notes.slice(0, 300)).catch(() => {});
+  let lesson: string | undefined;
+  if (o.remember && row.mode === "review")
+    lesson = await saveLesson(deps, { emailType: row.kind, before: row.body, after: d.body, notes: o.notes, editor, names: await namesFor(row.campaignId) });
+  return { ok: true, subject: d.subject, body: d.body, lesson };
+}

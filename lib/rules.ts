@@ -1,0 +1,115 @@
+// Negotiation rules (PROMPT.md section 5). Pure code: no database, no AI, no clock except what is passed in.
+// Agent R only reports meaning and any fee named; this file alone decides money and status.
+
+export type Status = "OPEN" | "CONFIRMED" | "DECLINED" | "NO_RESPONSE" | "ESCALATED";
+export type Intent = "accept" | "decline" | "counter" | "unclear" | "extra_terms" | "stop";
+export type EmailKind = "invite" | "counter" | "clarify" | "reminder" | "confirm" | "polite_no" | "thanks" | "holding";
+export type WaitingKind = "invite" | "counter" | "clarify" | "decision"; // decision: reply after a manager escalation decision
+
+export type Reading = {
+  intent: Intent;
+  fee: number | null;
+  extraTerms: string[];
+  coveredByDeliverables: boolean;
+};
+
+export type InviteState = {
+  status: Status;
+  standard: number;
+  max: number;
+  currentOffer: number;
+  counterSent: boolean;
+  clarifySent: boolean;
+  reminderSent: boolean;
+  waitingKind: WaitingKind | null;
+  waitingSince: Date | null; // when the email at this waiting point was actually SENT
+};
+
+export type Decision = {
+  status: Status;
+  fee: number | null;      // set only when CONFIRMED
+  currentOffer: number;
+  counterSent: boolean;
+  clarifySent: boolean;
+  optOut: boolean;         // creator asked not to be emailed again
+  escalate: boolean;       // manager gets ESCALATION [INV-xxx]
+  email: { kind: EmailKind; fee?: number } | null;
+  waitingKind: WaitingKind | null; // a new waiting point starts when this email is sent
+};
+
+export const newInvite = (standard: number, max: number): InviteState => ({
+  status: "OPEN", standard, max, currentOffer: standard, counterSent: false, clarifySent: false,
+  reminderSent: false, waitingKind: null, waitingSince: null,
+});
+
+/** Final safety check: a fee may be stored or agreed only if it is a positive number not above max. */
+export const isFeeSafe = (fee: number, max: number) => Number.isFinite(fee) && fee > 0 && fee <= max;
+
+/** Opted-out creators are never emailed. */
+export const mayEmail = (optedOut: boolean) => !optedOut;
+
+/** Rule 1: first invite offers the standard fee. */
+export function firstInvite(s: InviteState): Decision {
+  return base(s, { email: { kind: "invite", fee: s.standard }, waitingKind: "invite" });
+}
+
+function base(s: InviteState, o: Partial<Decision>): Decision {
+  return {
+    status: s.status, fee: null, currentOffer: s.currentOffer, counterSent: s.counterSent,
+    clarifySent: s.clarifySent, optOut: false, escalate: false, email: null, waitingKind: null, ...o,
+  };
+}
+
+const decline = (s: InviteState, kind: EmailKind | null, optOut = false): Decision =>
+  base(s, { status: "DECLINED", email: kind ? { kind } : null, optOut });
+
+function confirm(s: InviteState, fee: number): Decision {
+  // Rules 3, 4, 5, 7: any fee up to max is confirmed at that fee.
+  return base(s, { status: "CONFIRMED", fee, currentOffer: fee, email: { kind: "confirm", fee } });
+}
+
+/** Rules 2-11, 13: what to do with one creator reply on an OPEN invite. */
+export function decideReply(s: InviteState, r: Reading): Decision {
+  if (r.intent === "stop") return decline(s, null, true);          // rule 9: never email again
+  if (r.intent === "decline") return decline(s, "thanks");         // rule 8
+
+  // Rule 10: extras the brief doesn't cover → hold + escalate the whole invite (even if a fee is also asked).
+  if (r.extraTerms.length > 0 && !r.coveredByDeliverables) {
+    return base(s, { status: "ESCALATED", escalate: true, email: { kind: "holding" } });
+  }
+
+  // A deal needs a clear yes to a specific fee. "Accept" without a fee means the current offer.
+  const fee = r.intent === "accept" ? (r.fee ?? s.currentOffer)
+            : r.intent === "counter" ? r.fee
+            : null;
+
+  if (fee === null || !Number.isFinite(fee) || fee <= 0) return unclear(s); // rules 7/11/13
+
+  if (fee <= s.max) return confirm(s, fee);
+
+  // Above max: counter once with max, never above it.
+  if (!s.counterSent) {
+    return base(s, {
+      counterSent: true, currentOffer: s.max, email: { kind: "counter", fee: s.max }, waitingKind: "counter",
+    });
+  }
+  return decline(s, "polite_no"); // still wants more after the counter
+}
+
+function unclear(s: InviteState): Decision {
+  if (!s.clarifySent) {
+    return base(s, { clarifySent: true, email: { kind: "clarify" }, waitingKind: "clarify" });
+  }
+  return decline(s, null); // rule 11: still unclear → DECLINED
+}
+
+export type Due = { type: "none" } | { type: "reminder" } | { type: "no_response" };
+
+/** Rule 12: one reminder per waiting point, NO_RESPONSE after the limit. Counts from when the email was SENT. */
+export function dueAction(s: InviteState, now: Date, reminderAfterMin: number, noResponseAfterMin: number): Due {
+  if (s.status !== "OPEN" || !s.waitingSince) return { type: "none" };
+  const mins = (now.getTime() - s.waitingSince.getTime()) / 60000;
+  if (mins >= noResponseAfterMin) return { type: "no_response" };
+  if (mins >= reminderAfterMin && !s.reminderSent) return { type: "reminder" };
+  return { type: "none" };
+}

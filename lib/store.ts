@@ -1,0 +1,67 @@
+import { ensureSchema, sql } from "./schema";
+import type { EmailRow, Mode, Store } from "./outbox";
+import { noResponseAfterMin, reminderAfterMin } from "./env";
+
+type DbRow = Record<string, unknown>;
+const toRow = (r: DbRow): EmailRow => ({
+  id: r.id as number, campaignId: r.campaign_id as number | null, inviteId: r.invite_id as string | null,
+  kind: r.kind as string, mode: r.mode as Mode, intendedTo: r.intended_to as string, actualTo: r.actual_to as string,
+  subject: r.subject as string, body: r.body as string, state: r.state as EmailRow["state"],
+  sendResult: r.send_result as string | null, sentAt: r.sent_at ? new Date(r.sent_at as string) : null,
+  draftInput: r.draft_input ?? null,
+});
+
+export const setMode = async (m: Mode) => {
+  await ensureSchema();
+  await sql()`UPDATE settings SET value = ${m} WHERE key = 'mode'`;
+};
+
+export type Waits = { reminderAfterMin: number; noResponseAfterMin: number };
+
+/** Wait times: the Settings screen value if saved, else the env var, else 30 / 60. */
+export async function getWaits(): Promise<Waits> {
+  await ensureSchema();
+  const rows = await sql()`SELECT key, value FROM settings WHERE key IN ('reminder_after_min', 'no_response_after_min')`;
+  const v = (k: string) => Number(rows.find((r) => r.key === k)?.value);
+  return {
+    reminderAfterMin: v("reminder_after_min") || reminderAfterMin(),
+    noResponseAfterMin: v("no_response_after_min") || noResponseAfterMin(),
+  };
+}
+
+export async function setWaits(w: Waits): Promise<void> {
+  await ensureSchema();
+  const db = sql();
+  for (const [k, n] of [["reminder_after_min", w.reminderAfterMin], ["no_response_after_min", w.noResponseAfterMin]] as const)
+    await db`INSERT INTO settings (key, value) VALUES (${k}, ${String(n)}) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
+}
+
+export const neonStore: Store = {
+  async getMode() {
+    await ensureSchema();
+    const r = await sql()`SELECT value FROM settings WHERE key = 'mode'`;
+    return r[0]?.value === "review" ? "review" : "auto"; // default auto-send
+  },
+  async insertEmail(e) {
+    await ensureSchema();
+    const r = await sql()`INSERT INTO emails (campaign_id, invite_id, kind, mode, intended_to, actual_to, subject, body, state, send_result, sent_at, draft_input)
+      VALUES (${e.campaignId}, ${e.inviteId}, ${e.kind}, ${e.mode}, ${e.intendedTo}, ${e.actualTo}, ${e.subject}, ${e.body}, ${e.state}, ${e.sendResult}, ${e.sentAt}, ${e.draftInput === undefined ? null : JSON.stringify(e.draftInput)}::jsonb)
+      RETURNING id`;
+    return r[0].id as number;
+  },
+  async getEmail(id) {
+    const r = await sql()`SELECT * FROM emails WHERE id = ${id}`;
+    return r[0] ? toRow(r[0]) : null;
+  },
+  async updateEmail(id, p) {
+    const db = sql();
+    const cur = await this.getEmail(id);
+    if (!cur) return;
+    const n = { ...cur, ...p };
+    await db`UPDATE emails SET body = ${n.body}, subject = ${n.subject}, state = ${n.state}, send_result = ${n.sendResult},
+      sent_at = ${n.sentAt}, actual_to = ${n.actualTo} WHERE id = ${id}`;
+  },
+  async audit(actor, action, inviteId, detail) {
+    await sql()`INSERT INTO audit_log (actor, action, invite_id, detail) VALUES (${actor}, ${action}, ${inviteId}, ${detail})`;
+  },
+};

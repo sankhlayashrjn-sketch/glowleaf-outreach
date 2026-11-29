@@ -1,0 +1,48 @@
+// Read-only queries for the screens. Pages call tick() first, so time-based changes show up on load.
+import { loadCreators, loadInvites, tick } from "./engine";
+import { missingEnv } from "./env";
+import { ensureSchema, sql } from "./schema";
+
+/** null when the database is usable, else the reason to show instead of crashing. */
+export async function dbProblem(): Promise<string[] | null> {
+  if (!process.env.DATABASE_URL) return missingEnv();
+  try { await ensureSchema(); await tick(); return null; } catch { return missingEnv(); }
+}
+
+export async function listCampaigns() {
+  return sql()`SELECT c.id, c.created_at, c.campaign_date::text AS campaign_date, c.summary_sent,
+      COUNT(i.*)::int AS total,
+      COUNT(*) FILTER (WHERE i.status <> 'OPEN')::int AS closed,
+      COUNT(*) FILTER (WHERE i.status = 'CONFIRMED')::int AS confirmed,
+      MIN(i.campaign_name) AS name
+    FROM campaigns c LEFT JOIN invites i ON i.campaign_id = c.id
+    GROUP BY c.id ORDER BY c.id DESC LIMIT 50`;
+}
+
+export async function campaignView(id: number) {
+  const c = (await sql()`SELECT id, created_at, campaign_date::text AS campaign_date, summary_sent FROM campaigns WHERE id = ${id}`)[0];
+  if (!c) return null;
+  const [invites, creators] = await Promise.all([loadInvites(id), loadCreators(id)]);
+  const lastReply = await sql()`SELECT DISTINCT ON (invite_id) invite_id, body, note FROM replies
+    WHERE campaign_id = ${id} AND list = 'processed' ORDER BY invite_id, id DESC`;
+  return {
+    campaign: c, invites, creators,
+    lastReply: new Map(lastReply.map((r) => [r.invite_id as string, { body: r.body as string, note: r.note as string }])),
+  };
+}
+
+export async function outbox(campaignId?: number) {
+  return campaignId
+    ? sql()`SELECT * FROM emails WHERE campaign_id = ${campaignId} ORDER BY id DESC LIMIT 300`
+    : sql()`SELECT * FROM emails ORDER BY id DESC LIMIT 300`;
+}
+
+export async function repliesList(list: string) {
+  return sql()`SELECT id, campaign_id, invite_id, body, note, received_at, created_at FROM replies
+    WHERE list = ${list} ORDER BY id DESC LIMIT 200`;
+}
+
+export async function replyCounts(): Promise<Record<string, number>> {
+  const r = await sql()`SELECT list, COUNT(*)::int AS n FROM replies GROUP BY list`;
+  return Object.fromEntries(r.map((x) => [x.list as string, x.n as number]));
+}
