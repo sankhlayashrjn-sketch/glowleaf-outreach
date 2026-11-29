@@ -28,6 +28,11 @@ export async function POST(req: Request) {
 
   try {
     const m = event.data;
+    // Guardrail 1: only mail sent to this app's own reply address. The receiving domain may serve other apps too.
+    const mine = (process.env.RESEND_INBOUND_ADDRESS ?? "").trim().toLowerCase();
+    const to = [...(m.to ?? []), ...(m.received_for ?? [])].map((a) => a.toLowerCase());
+    if (!mine || !to.some((a) => a === mine || a.endsWith(`<${mine}>`))) return Response.json({ ok: true, ignored: "not addressed to this app" });
+
     // The webhook has metadata only; fetch the body from Resend's Received Emails API.
     const { data } = await resend.emails.receiving.get(m.email_id);
     const text = data?.text?.trim() || (data?.html ? htmlToText(data.html) : "");
