@@ -176,6 +176,20 @@ textarea.input { resize: vertical; min-height: 120px; line-height: 1.55; font-si
 }
 .stat b { font-size: 16px; }
 
+/* profile card: striped table left, glowing ring right (the reference's profile screen) */
+.profile { display: grid; grid-template-columns: 1fr 300px; gap: 28px; align-items: center; }
+.stat b small { color: var(--faint); font-weight: 600; font-size: 13px; margin-left: 2px; }
+.stat { border-left: 3px solid transparent; }
+.stat.tone-CONFIRMED { border-left-color: var(--green); }
+.stat.tone-DECLINED { border-left-color: var(--red); }
+.stat.tone-ESCALATED { border-left-color: var(--amber); }
+.row.attention { border-color: rgba(230, 169, 58, 0.35); background: linear-gradient(90deg, rgba(230, 169, 58, 0.07), transparent 40%), var(--surface); }
+
+/* live counter pill in the top bar */
+.counter { display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); font-size: 13px; font-weight: 600; color: var(--muted); transition: border-color 200ms, color 200ms; }
+.counter:hover { color: var(--text); border-color: var(--line-strong); }
+.counter b { color: var(--amber); font-size: 14px; }
+
 /* ---------- podium tiles ---------- */
 .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
 .tile { border-radius: 20px; padding: 16px 18px 14px; background: var(--surface-2); border: 1px solid var(--line); position: relative; overflow: hidden; }
@@ -198,6 +212,7 @@ textarea.input { resize: vertical; min-height: 120px; line-height: 1.55; font-si
 .row:hover { background: var(--surface-2); border-color: var(--line-strong); }
 .row > * { min-width: 0; }
 .row .meta { overflow-wrap: anywhere; }
+.row .who .meta { display: inline-block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; overflow-wrap: normal; }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 .row .id { color: var(--muted); font-weight: 600; font-size: 13.5px; }
 .row .name { font-weight: 700; }
@@ -255,7 +270,7 @@ textarea.input { resize: vertical; min-height: 120px; line-height: 1.55; font-si
 
 /* ---------- responsive ---------- */
 @media (max-width: 960px) {
-  .grid2, .grid3 { grid-template-columns: 1fr; }
+  .grid2, .grid3, .profile { grid-template-columns: 1fr; }
   .tiles { grid-template-columns: repeat(2, 1fr); }
 }
 @media (max-width: 760px) {
@@ -272,6 +287,8 @@ textarea.input { resize: vertical; min-height: 120px; line-height: 1.55; font-si
   .pagehead h1 { font-size: 27px; }
   .rowhead { display: none; }
   .row { grid-template-columns: 1fr auto; padding: 12px 14px; gap: 6px 10px; }
+  .row .who { grid-column: 1 / -1; order: -1; }   /* name first on phones */
+  .brand small, .counter { display: none; }
   .row > .hide-sm { display: none; }
   .row .end { grid-column: 1 / -1; justify-content: flex-start; padding: 0; }
   .topbar .pillbar { display: none; }

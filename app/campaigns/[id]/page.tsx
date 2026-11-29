@@ -49,17 +49,17 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
       sub={<>Campaign #{id} · {campaign.campaign_date ? `campaign date ${campaign.campaign_date}` : "cut-off: each invite's posting deadline"} · summary {campaign.summary_sent ? "sent" : "not sent yet"}</>}
       actions={<Link className="btn" href={`/outbox?campaign=${id}`} transitionTypes={["screen"]}><Icon name="send" size={18} /> Outbox</Link>}
     >
-      <div className="grid2">
-        <div className="card shine"><Ring done={closed} total={invites.length} /></div>
-        <div className="card">
+      <div className="card shine profile">
+        <div>
           <h2>Where every invitation stands</h2>
           <p className="sub">Escalated counts as finished for the summary.</p>
           <div className="stats">
             {(["CONFIRMED", "DECLINED", "ESCALATED", "NO_RESPONSE", "OPEN"] as const).map((s) => (
-              <div className="stat" key={s}><span>{LABEL[s]}</span><b>{count(s)}</b></div>
+              <div className={`stat tone-${s}`} key={s}><span>{LABEL[s]}</span><b>{count(s)}<small>/{invites.length}</small></b></div>
             ))}
           </div>
         </div>
+        <Ring done={closed} total={invites.length} />
       </div>
 
       <section style={{ marginTop: 28 }}>
@@ -70,9 +70,9 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
             const c = creators.get(i.creatorId);
             const r = lastReply.get(i.copyOf ?? i.inviteId);
             return (
-              <div className="row" key={i.inviteId} style={{ "--i": n } as React.CSSProperties}>
+              <div className={`row${i.status === "ESCALATED" ? " attention" : ""}`} key={i.inviteId} style={{ "--i": n } as React.CSSProperties}>
                 <span className="id">{i.inviteId}</span>
-                <span>
+                <span className="who">
                   <span className="name">{c?.name ?? i.creatorId}</span><br />
                   <span className="meta">{i.copyOf ? `Same as ${i.copyOf}` : c?.optedOut ? "Asked not to be emailed" : c?.email}</span>
                 </span>
