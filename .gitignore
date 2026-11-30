@@ -11,3 +11,4 @@ Glowleaf_Claude_Code_Prompt_v2.md
 
 .vercel
 .env*
+*.tsbuildinfo
