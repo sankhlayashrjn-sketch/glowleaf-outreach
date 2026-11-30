@@ -46,6 +46,7 @@ code, .mono { font-family: var(--font-mono), ui-monospace, monospace; font-size:
 .rail {
   position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; align-items: center;
   gap: 10px; padding: 22px 0;
+  z-index: 30; /* labels that pop out of the rail must sit above the page cards */
 }
 .rail .logo { margin-bottom: 26px; }
 .rail nav { display: flex; flex-direction: column; gap: 10px; }
@@ -60,7 +61,8 @@ code, .mono { font-family: var(--font-mono), ui-monospace, monospace; font-size:
 .iconbtn[aria-current="page"] { background: var(--green); color: var(--green-ink); box-shadow: 0 0 24px rgba(92, 207, 106, 0.35); }
 .iconbtn .tip {
   position: absolute; left: 60px; white-space: nowrap; background: var(--surface-3); color: var(--text);
-  font-size: 13px; padding: 6px 12px; border-radius: 999px; opacity: 0; pointer-events: none;
+  font-size: 13px; font-weight: 600; padding: 7px 14px; border-radius: 999px; opacity: 0; pointer-events: none;
+  border: 1px solid var(--line-strong); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
   transform: translateX(-6px); transition: opacity 160ms var(--ease), transform 160ms var(--ease); z-index: 5;
 }
 .iconbtn:hover .tip, .iconbtn:focus-visible .tip { opacity: 1; transform: none; }

@@ -10,7 +10,6 @@ export const NAV = [
   { href: "/outbox", label: "Outbox", icon: "send" },
   { href: "/replies", label: "Replies", icon: "replies" },
   { href: "/lessons", label: "Agent R lessons", icon: "book" },
-  { href: "/simulate", label: "Simulate reply", icon: "simulate" },
   { href: "/settings", label: "Settings", icon: "settings" },
 ];
 
