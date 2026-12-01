@@ -32,17 +32,19 @@ export async function decideEscalation(
     AND list = 'processed' ORDER BY id DESC LIMIT 1`;
   const request = (last[0]?.body as string | undefined)?.slice(0, 300) ?? "the creator's request";
 
-  // The manager may approve a specific posting date (from their email reply); it replaces the date the creator asked for.
-  if (o.decision === "approve" && o.postDate) inv.requestedPostDate = o.postDate;
+  // The manager may approve a specific posting date (from their email reply). If it is not the date the creator
+  // asked for, it is our firm date: the email must say so, and the creator still has to agree (no instant confirm).
+  const firmDate = o.decision === "approve" && !!o.postDate && o.postDate !== inv.requestedPostDate;
   // Work out the real outcome from what the creator asked (saved at escalation), within the fee rules.
-  const t = decisionTerms(inv, c.max, o.decision);
+  const decided = decisionTerms(firmDate ? { ...inv, requestedPostDate: o.postDate! } : inv, c.max, o.decision);
+  const t = firmDate ? { ...decided, confirmNow: false } : decided;
   const terms = { ...inv, postDeadline: t.postDeadline }; // the email states the approved posting date
 
   // Draft first: if the manager's own words fail the checks, nothing changes.
   const p = t.confirmNow
     ? await prepare(deps, "confirm", c, [{ inv: terms, fee: t.fee }], c.email, { creatorProposed: true, approvedChange: t.dateChanged })
     : await prepare(deps, "decision", c, [{ inv: terms, fee: t.fee }], c.email,
-      { decision: o.decision, ownText: o.text, approvedChange: t.dateChanged, feeIsMax: t.feeIsMax }, o.decision === "own");
+      { decision: o.decision, ownText: o.text, approvedChange: t.dateChanged && !firmDate, firmDate, feeIsMax: t.feeIsMax }, o.decision === "own");
   if (!p) return { ok: false, error: "The reply could not be drafted." };
   if ("blocked" in p) return { ok: false, error: p.blocked, status: 422 };
 

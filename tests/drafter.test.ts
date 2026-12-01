@@ -28,13 +28,13 @@ describe("good draft", () => {
     if (!r.ok) throw new Error();
     expect(r.usedTemplate).toBe(false);
     expect(r.body).toContain("We'd love to work with you.");
-    for (const s of ["Invite INV-001", "₹10,000", "1 Reel and 2 Stories", "Post by: 30th June 2027"]) expect(r.body).toContain(s);
+    for (const s of ["(INV-001)", "₹10,000", "1 Reel and 2 Stories", "Post by: 30th June 2027"]) expect(r.body).toContain(s);
   });
   it("a combined email lists each invite with its own fee", async () => {
     const r = await draftEmail(base({ invites: [inv("INV-001", 10000), inv("INV-005", 12000)] }), writer(good));
     if (!r.ok) throw new Error();
-    expect(r.body).toContain("Invite INV-001");
-    expect(r.body).toContain("Invite INV-005");
+    expect(r.body).toContain("(INV-001)");
+    expect(r.body).toContain("(INV-005)");
     expect(r.body).toContain("₹10,000");
     expect(r.body).toContain("₹12,000");
   });

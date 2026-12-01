@@ -35,6 +35,7 @@ export type DraftInput = {
   creatorProposed?: boolean;     // confirm: the agreed fee is the one the creator asked for
   approvedChange?: boolean;      // decision / confirm: the creator's later posting date was approved
   feeIsMax?: boolean;            // decision: the creator asked above the max, so we offer the max
+  firmDate?: boolean;            // decision: the manager set a posting date that is NOT the one the creator asked for
 };
 
 export type Wording = { opening: string; closing: string };
@@ -104,6 +105,18 @@ export function niceDate(d: string): string {
   return `${ordinal(+m[3])} ${MONTHS[+m[2] - 1]} ${m[1]}`;
 }
 
+/** One invite's terms as a short bulleted block (sentence case, no capital-letter headings). */
+function termLines(v: InviteFacts, fee: string | null, dateNote = ""): string {
+  return [
+    `• Campaign: ${v.campaign} (${v.inviteId})`,
+    `• Deliverables: ${v.deliverables}`,
+    ...(fee ? [`• ${fee}`] : []),
+    `• Post by: ${niceDate(v.postDeadline)}${dateNote}`,
+  ].join("\n");
+}
+/** A heading line followed directly by its items; blocks for several invites are separated by one blank line. */
+const section = (heading: string, blocks: string[]) => `${heading}\n${blocks.join("\n\n")}`;
+
 /** The fixed part. Agent R cannot change it. */
 function factsFor(i: DraftInput): string {
   if (i.kind === "summary" || i.kind === "progress") return (i.summaryLines ?? []).join("\n");
@@ -111,90 +124,68 @@ function factsFor(i: DraftInput): string {
   if (i.kind === "escalation_help") return [`Invite ID: ${i.invites[0].inviteId}`, ...(i.errors ?? []).map((e) => `- ${e}`)].join("\n");
   if (i.kind === "escalation") {
     const v = i.invites[0];
-    const lines = [
+    const parts = [[
       `Invite ID: ${v.inviteId}`, `Creator: ${i.creatorName}`, `Campaign: ${v.campaign}`,
       `Creator asked for: ${i.creatorRequest ?? ""}`, `Current offer: ${v.fee === null ? "-" : money(v.fee)}`,
-    ];
+    ].join("\n")];
     if (i.ask) {
       const e = escalationLines(i.ask);
-      if (e.asked.length) lines.push("", "WHAT THEY ASKED", ...e.asked.map((x) => `- ${x}`));
-      lines.push("", "WHAT EACH DECISION SENDS", `- Approve: ${e.approve}`, `- Refuse: ${e.refuse}`,
-        "- Write my own reply: your words, with the current terms.", "", "Nothing has been sent to the creator yet; they hear back once you decide.",
-        "", "HOW TO DECIDE", "Reply to this email with Approve or Refuse (or tell us what to say to the creator, e.g. a different posting date),",
-        "or use the buttons on the campaign page in the app.");
+      if (e.asked.length) parts.push(section("What they asked:", [e.asked.map((x) => `• ${x}`).join("\n")]));
+      parts.push(section("What each decision sends:", [[`• Approve: ${e.approve}`, `• Refuse: ${e.refuse}`,
+        "• Your own reply: your words, with the current terms."].join("\n")]),
+        "Nothing has been sent to the creator yet; they hear back once you decide.",
+        "How to decide: reply to this email with Approve or Refuse, or tell us what to say to the creator (for example a different posting date). You can also use the buttons on the campaign page in the app.");
     }
-    return lines.join("\n");
+    return parts.join("\n\n");
   }
   if (i.kind === "counter") {
     // The creator asked for more than the approved max: state our maximum budget plainly, with what it covers.
     return [
-      "OUR MAXIMUM BUDGET",
-      ...i.invites.map((v) => [
-        `Invite ${v.inviteId}: ${v.campaign}`,
-        `Deliverables: ${v.deliverables}`,
-        `Post by: ${niceDate(v.postDeadline)}`,
-        `Our maximum budget: ${money(v.fee ?? 0)}`,
-      ].join("\n")),
+      section("Our maximum budget for this collaboration:", i.invites.map((v) => termLines(v, `Our maximum budget: ${money(v.fee ?? 0)}`))),
       i.invites.length > 1 ? "These are the highest fees we can offer for these deliverables." : "This is the highest fee we can offer for these deliverables.",
     ].join("\n\n");
   }
   if (i.kind === "decision") {
     // The terms that now apply after the manager's decision: approved posting date and the fee the rules allow.
+    const note = i.firmDate ? " (firm deadline)" : i.approvedChange ? " (the later date you asked for)" : "";
+    const v0 = i.invites[0];
     return [
-      i.decision === "approve" ? "UPDATED TERMS" : "OUR OFFER",
-      ...i.invites.map((v) => [
-        `Invite ${v.inviteId}: ${v.campaign}`,
-        `Deliverables: ${v.deliverables}`,
-        `Post by: ${niceDate(v.postDeadline)}${i.approvedChange ? " (the later date you asked for)" : ""}`,
-        i.feeIsMax ? `Our maximum budget: ${money(v.fee ?? 0)}` : `Fee: ${money(v.fee ?? 0)}`,
-      ].join("\n")),
+      section(i.decision === "approve" ? "The updated terms:" : "Our offer:",
+        i.invites.map((v) => termLines(v, i.feeIsMax ? `Our maximum budget: ${money(v.fee ?? 0)}` : `Fee: ${money(v.fee ?? 0)}`, note))),
+      ...(i.firmDate ? [`Please note: we could not move the posting date as late as you proposed. ${niceDate(v0.postDeadline)} is the latest date we can accept, and it is a firm deadline, so the content needs to go live on or before it.`] : []),
       ...(i.feeIsMax ? ["This is the highest fee we can offer for these deliverables."] : []),
     ].join("\n\n");
   }
   if (i.kind === "answer" || i.kind === "off_topic") {
     // Only the uploaded campaign data, nothing else: this is the whole answer to any question.
-    return [
-      "THE COLLABORATION",
-      ...i.invites.map((v) => [
-        `Invite ${v.inviteId}: ${v.campaign}`,
-        `Deliverables: ${v.deliverables}`,
-        `Fee: ${money(v.fee ?? 0)}`,
-        `Post by: ${niceDate(v.postDeadline)}`,
-      ].join("\n")),
-    ].join("\n\n");
+    return section("The collaboration details:", i.invites.map((v) => termLines(v, `Fee: ${money(v.fee ?? 0)}`)));
   }
   if (i.kind === "polite_no") {
     // Still above the max after our counter: close politely, restating what we could offer.
     return i.invites.map((v) => [
-      `Invite ${v.inviteId}: ${v.campaign}`,
-      `Deliverables: ${v.deliverables}`,
-      `Our maximum budget was: ${money(v.max)}`,
+      `• Campaign: ${v.campaign} (${v.inviteId})`,
+      `• Deliverables: ${v.deliverables}`,
+      `• Our maximum budget was: ${money(v.max)}`,
     ].join("\n")).join("\n\n");
   }
   if (i.kind === "confirm") {
-    const terms = i.invites.map((v) => [
-      `Invite ${v.inviteId}: ${v.campaign}`,
-      `Deliverables: ${v.deliverables}`,
-      `Agreed fee: ${money(v.fee ?? 0)}`,
-      `Post by: ${niceDate(v.postDeadline)}`,
-    ].join("\n"));
     const last = [...i.invites].sort((a, b) => a.postDeadline.localeCompare(b.postDeadline)).at(-1)!;
     return [
-      "WHAT WE HAVE AGREED", ...terms,
-      `PAYMENT\n${PAYMENT_TERMS}`,
-      "NEXT STEPS\n" + [
+      section("What we have agreed:", i.invites.map((v) => termLines(v, `Agreed fee: ${money(v.fee ?? 0)}`))),
+      `Payment: ${PAYMENT_TERMS}`,
+      section("Next steps:", [[
         `1. Create the content and post it on or before ${niceDate(last.postDeadline)}.`,
         "2. Once it is live, reply to this email with the post links and your invoice.",
         "3. We will pay within 7 days of the content going live.",
-      ].join("\n"),
+      ].join("\n")]),
     ].join("\n\n");
   }
   const showFee = FEE_KINDS.includes(i.kind);
   return i.invites
     .map((v) => {
-      const lines = [`Invite ${v.inviteId}: ${v.campaign}`];
-      if (showFee || i.kind === "holding" || i.kind === "clarify") lines.push(`Deliverables: ${v.deliverables}`);
-      if (showFee) lines.push(`Fee: ${money(v.fee ?? 0)}`, `Post by: ${niceDate(v.postDeadline)}`);
+      const lines = [`• Campaign: ${v.campaign} (${v.inviteId})`];
+      if (showFee || i.kind === "holding" || i.kind === "clarify") lines.push(`• Deliverables: ${v.deliverables}`);
+      if (showFee) lines.push(`• Fee: ${money(v.fee ?? 0)}`, `• Post by: ${niceDate(v.postDeadline)}`);
       return lines.join("\n");
     })
     .join("\n\n");
@@ -249,7 +240,9 @@ function templateFor(i: DraftInput): Wording {
   if (i.kind === "decision" && i.decision && i.decision !== "own") {
     const closing = "If this works for you, just reply to confirm and we will finalise everything straight away.";
     if (i.decision === "approve") {
-      const date = i.approvedChange ? "We are happy to move the posting date to the later date you asked for. " : "We are able to accommodate your request. ";
+      const date = i.firmDate
+        ? "We have extended the posting date as far as we can. "
+        : i.approvedChange ? "We are happy to move the posting date to the later date you asked for. " : "We are able to accommodate your request. ";
       const fee = i.feeIsMax
         ? "On the fee, we have looked at our budget carefully, and the most we can offer for these deliverables is below."
         : "Here are the updated terms.";
@@ -317,6 +310,9 @@ export function checkDraft(i: DraftInput, d: { subject: string; body: string }, 
   // A decision reply states the manager's decision, so it may talk about the request. Nothing else may.
   if (!isManager(i.kind) && i.kind !== "decision" && EXTRA.test(written)) return "wording mentions extra terms";
   if (i.kind === "holding" && COMMIT.test(written)) return "holding reply must not say yes or no";
+  // A firm date we set must never be presented as the creator's own date (manager's rule, 2026-12-01).
+  if (i.firmDate && /(date|deadline) (that )?you (asked|requested|wanted|suggested)|(your|the) requested (date|deadline)|aligned|as you (asked|requested)/i.test(written))
+    return "wording presents our firm date as the creator's own";
   return null;
 }
 
@@ -379,7 +375,11 @@ export async function draftEmail(i: DraftInput, writer: Writer | null, strict = 
   try {
     const context = i.kind === "decision"
       ? `The manager ${i.decision === "approve" ? "APPROVED" : "REFUSED"} the creator's request. ` +
-        (i.decision === "approve" && i.approvedChange ? "Say clearly that we are happy to move the posting date to the later date they asked for. " : "") +
+        (i.decision === "approve" && i.firmDate
+          ? "IMPORTANT: the manager did NOT accept the date the creator asked for. We extended the posting deadline, but to an earlier date than they wanted. " +
+            "Say only that we have extended the posting date as far as we can (the app adds a note that it is a firm deadline and earlier than they proposed; do not repeat it). " +
+            "Never say or suggest it is the date they asked for, and never say we are aligned. "
+          : i.decision === "approve" && i.approvedChange ? "Say clearly that we are happy to move the posting date to the later date they asked for. " : "") +
         (i.decision === "refuse" ? "Say kindly that we cannot change the terms they asked about, but would still love to work with them. " : "") +
         (i.feeIsMax ? "Their fee is above our budget: say respectfully that below is the most we can offer for these deliverables. " : "Say the updated terms follow below. ") +
         "Do not mention any number or date (the app adds them). In the closing, ask them to reply to confirm and we will finalise everything."

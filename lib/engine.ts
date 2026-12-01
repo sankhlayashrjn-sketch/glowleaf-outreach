@@ -127,7 +127,7 @@ async function threadTagsFor(campaignId: number, creatorId: string): Promise<str
 /** Agent R drafts (code checks it). Returns null if the draft is blocked; with `strict`, the reason. */
 export async function prepare(
   deps: Deps, kind: DraftKind, c: Cre, items: Item[], to: string,
-  extra: Partial<Pick<DraftInput, "creatorRequest" | "ask" | "decision" | "ownText" | "creatorProposed" | "approvedChange" | "feeIsMax">> = {}, strict = false,
+  extra: Partial<Pick<DraftInput, "creatorRequest" | "ask" | "decision" | "ownText" | "creatorProposed" | "approvedChange" | "feeIsMax" | "firmDate">> = {}, strict = false,
 ): Promise<Prepared | { blocked: string } | null> {
   const input: DraftInput = {
     kind, creatorName: c.name, optedOut: isManagerKind(kind) ? false : c.optedOut,

@@ -81,11 +81,16 @@ describe.skipIf(!process.env.DATABASE_URL)("manager decides by replying to the e
     expect(sent.length).toBe(before);
   }, 60000);
 
-  it("the manager can approve a different date", async () => {
-    await escalate("INV-006");
+  it("an earlier date than asked is our firm deadline, never 'the date you asked for'", async () => {
+    await escalate("INV-006"); // creator asked for 10th July 2027
     await managerSays("INV-006", "We can do the 30th instead.");
-    expect((await st("INV-006")).postDeadline).toBe("2027-06-30");
-    expect(last().text).toContain("Post by: 30th June 2027");
+    const inv = await st("INV-006");
+    expect([inv.status, inv.postDeadline, inv.requestedPostDate]).toEqual(["OPEN", "2027-06-30", "2027-07-10"]); // the creator's ask is kept
+    const body = last().text;
+    expect(body).toContain("• Post by: 30th June 2027 (firm deadline)");
+    expect(body).toContain("we could not move the posting date as late as you proposed");
+    expect(body).toContain("it is a firm deadline");
+    expect(body).not.toMatch(/date you asked for|aligned/i);
   }, 60000);
 
   it("own words are passed on to the creator", async () => {

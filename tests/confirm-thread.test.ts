@@ -12,8 +12,8 @@ describe("confirmation email", () => {
   it("states the agreed terms, payment and next steps (code-filled)", async () => {
     const r = await draftEmail(confirm(), null);
     if (!r.ok) throw new Error();
-    for (const s of ["WHAT WE HAVE AGREED", "Invite INV-001: Glow Serum Launch", "Deliverables: 1 Reel & 5 stories",
-      "Agreed fee: ₹14,000", "Post by: 20th December 2026", "PAYMENT", PAYMENT_TERMS, "NEXT STEPS",
+    for (const s of ["What we have agreed:", "• Campaign: Glow Serum Launch (INV-001)", "Deliverables: 1 Reel & 5 stories",
+      "Agreed fee: ₹14,000", "Post by: 20th December 2026", `Payment: ${PAYMENT_TERMS}`, "Next steps:",
       "post it on or before 20th December 2026", "reply to this email with the post links and your invoice", "within 7 days of the content going live"])
       expect(r.body).toContain(s);
   });
@@ -46,7 +46,7 @@ describe("asking above the approved max", () => {
   it("the counter states our maximum budget, the deliverables and the posting date", async () => {
     const r = await draftEmail(above("counter"), null);
     if (!r.ok) throw new Error();
-    for (const s of ["OUR MAXIMUM BUDGET", "Deliverables: 1 Reel & 5 stories", "Post by: 20th December 2026",
+    for (const s of ["Our maximum budget for this collaboration:", "Deliverables: 1 Reel & 5 stories", "Post by: 20th December 2026",
       "Our maximum budget: ₹12,000", "This is the highest fee we can offer", "would love to have you", "looking forward to working with you"])
       expect(r.body).toContain(s);
   });

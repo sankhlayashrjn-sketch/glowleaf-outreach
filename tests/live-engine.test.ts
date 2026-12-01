@@ -67,8 +67,8 @@ describe.skipIf(!process.env.DATABASE_URL)("live engine", () => {
     expect(mailFor("[INV-012]")).toHaveLength(0);
     const combined = mailFor("[INV-002][INV-013]");
     expect(combined).toHaveLength(1);
-    expect(combined[0].text).toContain("Invite INV-002");
-    expect(combined[0].text).toContain("Invite INV-013");
+    expect(combined[0].text).toContain("(INV-002)");
+    expect(combined[0].text).toContain("(INV-013)");
     expect((await status("INV-001")).waitingSince).toBeInstanceOf(Date); // clock starts when sent
   }, 120000);
 

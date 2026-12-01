@@ -33,7 +33,7 @@ describe("the decision email states the approved terms", () => {
   it("Yash's reply: later date accepted + our maximum budget", async () => {
     const r = await draftEmail(base, null);
     if (!r.ok) throw new Error();
-    for (const s of ["move the posting date to the later date you asked for", "UPDATED TERMS",
+    for (const s of ["move the posting date to the later date you asked for", "The updated terms:",
       "Post by: 25th December 2026 (the later date you asked for)", "Our maximum budget: ₹15,000", "highest fee we can offer", "reply to confirm"])
       expect(r.body).toContain(s);
     expect(r.body).not.toContain("₹12,000");

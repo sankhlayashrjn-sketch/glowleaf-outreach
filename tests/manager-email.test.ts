@@ -45,8 +45,20 @@ describe("reading the manager's email reply", () => {
       ask: { requestedFee: null, requestedPostDate: "2026-12-25", postDeadline: "2026-12-20", currentOffer: 10000, standard: 10000, max: 15000 },
       invites: [{ inviteId: "INV-001", campaign: "Glow", deliverables: "1 Reel", postDeadline: "2026-12-20", max: 15000, fee: 10000 }] }, null);
     if (!r.ok) throw new Error();
-    expect(r.body).toContain("Reply to this email with Approve or Refuse");
+    expect(r.body).toContain("reply to this email with Approve or Refuse");
     expect(r.body).toContain("A later posting date: 25th December 2026 (now 20th December 2026)");
+  });
+  it("a firm date: Agent R may not call it the creator's date (falls back to the template)", async () => {
+    const input = { kind: "decision" as const, decision: "approve" as const, firmDate: true, creatorName: "Yashu", optedOut: false,
+      invites: [{ inviteId: "INV-011", campaign: "Test Campaign 1", deliverables: "1 Reel & 5 stories", postDeadline: "2026-12-30", max: 15000, fee: 10000 }] };
+    const writer = { write: async () => ({ opening: "We are happy to move the posting date to the date you asked for, so we are aligned.", closing: "Reply to confirm." }) };
+    const r = await draftEmail(input, writer);
+    if (!r.ok) throw new Error();
+    expect(r.usedTemplate).toBe(true);
+    expect(r.body).toContain("We have extended the posting date as far as we can.");
+    expect(r.body).toContain("we could not move the posting date as late as you proposed");
+    expect(r.body).toContain("30th December 2026 is the latest date we can accept, and it is a firm deadline");
+    expect(r.body).not.toMatch(/WHAT|UPDATED|\n\n\n/); // no capital headings, no double gaps
   });
   it("if a reply can't be acted on, the manager is told in the same thread", async () => {
     const r = await draftEmail({ kind: "escalation_help", creatorName: "", optedOut: false, errors: ["We could not tell what you decided."],
