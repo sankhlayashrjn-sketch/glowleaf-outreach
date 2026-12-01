@@ -203,6 +203,14 @@ textarea.input { resize: vertical; min-height: 120px; line-height: 1.55; font-si
 .anchor { scroll-margin-top: 24px; }
 .anchor:target { outline: 2px solid var(--amber); outline-offset: 4px; border-radius: var(--r-card); }
 
+/* campaign filter + per-campaign groups (Review, Outbox, Replies) */
+.campaign-filter { display: flex; max-width: 100%; overflow-x: auto; flex-wrap: nowrap; }
+.campaign-filter a { white-space: nowrap; }
+.campaign-group + .campaign-group { margin-top: 28px; }
+.group-head { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 700; margin: 0 0 12px; }
+.group-head a:hover { color: var(--green); }
+.group-head .count { color: var(--faint); font-weight: 600; font-size: 13px; }
+
 /* live counter pill in the top bar */
 .counter { display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); font-size: 13px; font-weight: 600; color: var(--muted); transition: border-color 200ms, color 200ms; }
 .counter:hover { color: var(--text); border-color: var(--line-strong); }

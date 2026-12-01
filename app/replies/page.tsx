@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { DbProblem, Empty, Screen } from "@/components/Screen";
-import { dbProblem, replyCounts, repliesList } from "@/lib/queries";
+import { CampaignFilter, CampaignGroup } from "@/components/CampaignFilter";
+import { byCampaign, campaignParam, campaignsBrief, dbProblem, replyCounts, repliesList } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
 
@@ -21,31 +22,36 @@ const HANDLED: Record<string, { tone: string; label: string }> = {
 const handled = (list: string, status: string | null) =>
   list === "processed" && status ? `${HANDLED.processed.label} · now ${STATUS[status] ?? status}` : HANDLED[list]?.label ?? list;
 
-export default async function Replies({ searchParams }: { searchParams: Promise<{ list?: string }> }) {
-  const asked = (await searchParams).list;
-  const list = TABS.find((t) => t.key === asked)?.key ?? "all";
+export default async function Replies({ searchParams }: { searchParams: Promise<{ list?: string; campaign?: string }> }) {
+  const sp = await searchParams;
+  const list = TABS.find((t) => t.key === sp.list)?.key ?? "all";
+  const current = campaignParam(sp.campaign);
   const tab = TABS.find((t) => t.key === list)!;
   const problem = await dbProblem();
   if (problem) return <Screen title="Replies"><DbProblem missing={problem} /></Screen>;
-  const [rows, counts] = await Promise.all([repliesList(list), replyCounts()]);
+  const [all, counts, campaigns] = await Promise.all([repliesList(list), replyCounts(), campaignsBrief()]);
+  const rows = current ? all.filter((r) => r.campaign_id === current) : all;
+  const names = new Map(campaigns.map((c) => [c.id, c.name]));
+  const q = (k: string) => `/replies?list=${k}${current ? `&campaign=${current}` : ""}`;
+  let n = 0;
   return (
     <Screen title="Replies" sub={tab.help}>
       <nav className="tabs" aria-label="Reply lists">
         {TABS.map((t) => (
-          <Link key={t.key} href={`/replies?list=${t.key}`} aria-current={t.key === list ? "page" : undefined}>
+          <Link key={t.key} href={q(t.key)} aria-current={t.key === list ? "page" : undefined}>
             {t.label}<span className="count">{counts[t.key] ?? 0}</span>
           </Link>
         ))}
       </nav>
-      {rows.length === 0 ? <Empty title="Nothing here" /> : (
-        <div className="stack">
-          {rows.map((r, i) => (
-            <article key={r.id as number} className="card" style={{ animation: "rise 520ms var(--ease) both", animationDelay: `${Math.min(i, 12) * 30}ms` }}>
+      <CampaignFilter base="/replies" campaigns={campaigns} current={current} extra={{ list }} />
+      {rows.length === 0 ? <Empty title="Nothing here" /> : byCampaign(rows).map((g) => (
+        <CampaignGroup key={g.id ?? 0} id={g.id} name={g.id ? names.get(g.id) : undefined} count={g.rows.length}>
+          {g.rows.map((r) => (
+            <article key={r.id as number} className="card" style={{ animation: "rise 520ms var(--ease) both", animationDelay: `${Math.min(n++, 12) * 30}ms` }}>
               <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginBottom: 8 }}>
                 {r.invite_id ? (
                   <Link className="chip OPEN" href={`/campaigns/${r.campaign_id}`} transitionTypes={["screen"]}>{r.invite_id as string}</Link>
                 ) : <span className="chip NO_RESPONSE">No invite ID</span>}
-                {r.campaign_id ? <span className="muted" style={{ fontSize: 13 }}>Campaign #{r.campaign_id as number}</span> : null}
                 <span className="muted" style={{ fontSize: 13 }}>
                   {new Date((r.received_at ?? r.created_at) as string).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" })}
                 </span>
@@ -55,8 +61,8 @@ export default async function Replies({ searchParams }: { searchParams: Promise<
               <div className="prewrap muted" style={{ fontSize: 14 }}>{r.body as string}</div>
             </article>
           ))}
-        </div>
-      )}
+        </CampaignGroup>
+      ))}
     </Screen>
   );
 }

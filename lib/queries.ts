@@ -19,6 +19,29 @@ export async function listCampaigns() {
     GROUP BY c.id ORDER BY c.id DESC LIMIT 50`;
 }
 
+/** Every campaign's number and name (for the campaign filters), newest first. */
+export async function campaignsBrief(): Promise<{ id: number; name: string }[]> {
+  const r = await sql()`SELECT c.id, COALESCE(MIN(i.campaign_name), 'Campaign') AS name
+    FROM campaigns c LEFT JOIN invites i ON i.campaign_id = c.id GROUP BY c.id ORDER BY c.id DESC`;
+  return r.map((x) => ({ id: x.id as number, name: x.name as string }));
+}
+
+/** ?campaign=3 → 3; anything else → null (all campaigns). */
+export function campaignParam(v: string | undefined): number | null {
+  const n = Number(v);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+/** Splits rows into one group per campaign (in the order given), plus a group for rows with no campaign. */
+export function byCampaign<T extends Record<string, unknown>>(rows: T[]): { id: number | null; rows: T[] }[] {
+  const groups = new Map<number | null, T[]>();
+  for (const r of rows) {
+    const id = (r.campaign_id as number | null) ?? null;
+    groups.set(id, [...(groups.get(id) ?? []), r]);
+  }
+  return [...groups.entries()].map(([id, rows]) => ({ id, rows }));
+}
+
 export async function campaignView(id: number) {
   const c = (await sql()`SELECT id, created_at, campaign_date::text AS campaign_date, summary_sent FROM campaigns WHERE id = ${id}`)[0];
   if (!c) return null;

@@ -9,7 +9,6 @@ export const NAV = [
   { href: "/review", label: "Review queue", icon: "inbox" },
   { href: "/outbox", label: "Outbox", icon: "send" },
   { href: "/replies", label: "Replies", icon: "replies" },
-  { href: "/lessons", label: "Agent R lessons", icon: "book" },
   { href: "/settings", label: "Settings", icon: "settings" },
 ];
 

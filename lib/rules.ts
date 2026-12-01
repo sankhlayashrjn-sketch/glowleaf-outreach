@@ -2,8 +2,10 @@
 // Agent R only reports meaning and any fee named; this file alone decides money and status.
 
 export type Status = "OPEN" | "CONFIRMED" | "DECLINED" | "NO_RESPONSE" | "ESCALATED";
-export type Intent = "accept" | "decline" | "counter" | "unclear" | "extra_terms" | "stop";
-export type EmailKind = "invite" | "counter" | "clarify" | "reminder" | "confirm" | "polite_no" | "thanks" | "holding";
+// question: asks something without accepting, declining, countering or asking to change terms
+export type Intent = "accept" | "decline" | "counter" | "unclear" | "extra_terms" | "stop" | "question";
+// answer: restates the uploaded campaign details; off_topic: "we only discuss this campaign" + the details
+export type EmailKind = "invite" | "counter" | "clarify" | "reminder" | "confirm" | "polite_no" | "thanks" | "holding" | "answer" | "off_topic";
 export type WaitingKind = "invite" | "counter" | "clarify" | "decision"; // decision: reply after a manager escalation decision
 
 export type Reading = {
@@ -11,6 +13,7 @@ export type Reading = {
   fee: number | null;
   extraTerms: string[];
   coveredByDeliverables: boolean;
+  aboutCampaign?: boolean; // question: about this collaboration (true) or unrelated (false)
 };
 
 export type InviteState = {
@@ -23,6 +26,7 @@ export type InviteState = {
   reminderSent: boolean;
   waitingKind: WaitingKind | null;
   waitingSince: Date | null; // when the email at this waiting point was actually SENT
+  questionsAnswered?: number; // replies already sent to creator questions (max MAX_QUESTION_REPLIES)
 };
 
 export type Decision = {
@@ -35,6 +39,7 @@ export type Decision = {
   escalate: boolean;       // manager gets ESCALATION [INV-xxx]
   email: { kind: EmailKind; fee?: number } | null;
   waitingKind: WaitingKind | null; // a new waiting point starts when this email is sent
+  questionsAnswered: number;
 };
 
 export const newInvite = (standard: number, max: number): InviteState => ({
@@ -44,6 +49,8 @@ export const newInvite = (standard: number, max: number): InviteState => ({
 
 /** Final safety check: a fee may be stored or agreed only if it is a positive number not above max. */
 export const isFeeSafe = (fee: number, max: number) => Number.isFinite(fee) && fee > 0 && fee <= max;
+
+export const MAX_QUESTION_REPLIES = 2;
 
 /** Opted-out creators are never emailed. */
 export const mayEmail = (optedOut: boolean) => !optedOut;
@@ -56,7 +63,8 @@ export function firstInvite(s: InviteState): Decision {
 function base(s: InviteState, o: Partial<Decision>): Decision {
   return {
     status: s.status, fee: null, currentOffer: s.currentOffer, counterSent: s.counterSent,
-    clarifySent: s.clarifySent, optOut: false, escalate: false, email: null, waitingKind: null, ...o,
+    clarifySent: s.clarifySent, optOut: false, escalate: false, email: null, waitingKind: null,
+    questionsAnswered: s.questionsAnswered ?? 0, ...o,
   };
 }
 
@@ -72,6 +80,15 @@ function confirm(s: InviteState, fee: number): Decision {
 export function decideReply(s: InviteState, r: Reading): Decision {
   if (r.intent === "stop") return decline(s, null, true);          // rule 9: never email again
   if (r.intent === "decline") return decline(s, "thanks");         // rule 8
+
+  // A question (not a decision): answer only from the uploaded campaign details, or say it is out of scope.
+  // No status change and no new waiting point, so the reminder / no-response clock keeps running.
+  // At most MAX_QUESTION_REPLIES per invite, so the conversation cannot loop forever.
+  if (r.intent === "question" && r.extraTerms.length === 0) {
+    const done = s.questionsAnswered ?? 0;
+    if (done >= MAX_QUESTION_REPLIES) return base(s, {});
+    return base(s, { email: { kind: r.aboutCampaign ? "answer" : "off_topic", fee: s.currentOffer }, questionsAnswered: done + 1 });
+  }
 
   // Rule 10: extras the brief doesn't cover → hold + escalate the whole invite (even if a fee is also asked).
   if (r.extraTerms.length > 0 && !r.coveredByDeliverables) {

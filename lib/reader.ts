@@ -16,7 +16,7 @@ export interface Classifier {
 
 export type ReadResult = { reading: Reading; note: string; ok: boolean };
 
-const INTENTS: Intent[] = ["accept", "decline", "counter", "unclear", "extra_terms", "stop"];
+const INTENTS: Intent[] = ["accept", "decline", "counter", "unclear", "extra_terms", "stop", "question"];
 const TERMS = ["exclusivity", "ad_usage", "other"];
 const TIMEOUT_MS = 15000;
 
@@ -60,8 +60,9 @@ export function parseReading(raw: unknown): { reading: Reading; note: string } |
   if (intent === "extra_terms" && extraTerms.length === 0) extraTerms = ["other"];
 
   const covered = r.extra_terms_covered_by_deliverables === true;
+  const aboutCampaign = r.about_campaign === true; // only meaningful for "question"
   const note = typeof r.note === "string" ? r.note.trim().slice(0, 300) : "";
-  return { reading: { intent, fee, extraTerms, coveredByDeliverables: covered }, note };
+  return { reading: { intent, fee, extraTerms, coveredByDeliverables: covered, ...(intent === "question" ? { aboutCampaign } : {}) }, note };
 }
 
 /** Reads one reply. Gemini error, timeout or junk → unclear (rule 13). Never throws. */

@@ -46,7 +46,7 @@ export type Draft = { subject: string; body: string; usedTemplate: boolean };
 export type DraftResult = ({ ok: true } & Draft) | { ok: false; reason: string };
 
 const money = (n: number) => `₹${n.toLocaleString("en-IN")}`;
-const FEE_KINDS: DraftKind[] = ["invite", "counter", "confirm", "reminder", "decision"];
+const FEE_KINDS: DraftKind[] = ["invite", "counter", "confirm", "reminder", "decision", "answer", "off_topic"];
 const isManager = (k: DraftKind) => k === "escalation" || k === "summary" || k === "roster_error";
 
 export function subjectFor(i: DraftInput): string {
@@ -91,6 +91,18 @@ function factsFor(i: DraftInput): string {
         `Our maximum budget: ${money(v.fee ?? 0)}`,
       ].join("\n")),
       i.invites.length > 1 ? "These are the highest fees we can offer for these deliverables." : "This is the highest fee we can offer for these deliverables.",
+    ].join("\n\n");
+  }
+  if (i.kind === "answer" || i.kind === "off_topic") {
+    // Only the uploaded campaign data, nothing else: this is the whole answer to any question.
+    return [
+      "THE COLLABORATION",
+      ...i.invites.map((v) => [
+        `Invite ${v.inviteId}: ${v.campaign}`,
+        `Deliverables: ${v.deliverables}`,
+        `Fee: ${money(v.fee ?? 0)}`,
+        `Post by: ${niceDate(v.postDeadline)}`,
+      ].join("\n")),
     ].join("\n\n");
   }
   if (i.kind === "polite_no") {
@@ -152,6 +164,14 @@ const TEMPLATES: Record<DraftKind, Wording> = {
   summary: { opening: "All invitations are now closed or accounted for. Final status of each:", closing: "" },
   roster_error: { opening: "The uploaded file has problems, so no creator was contacted:", closing: "Please fix these and upload again." },
   decision: { opening: "Thank you for your patience while we looked at your request.", closing: "Please reply to confirm you are happy to go ahead at this fee." },
+  answer: {
+    opening: "Thank you for your question. Here are the details of the collaboration we are offering.",
+    closing: "If you are happy to go ahead, just reply to confirm. If anything about these details is unclear, reply and let us know.",
+  },
+  off_topic: {
+    opening: "Thank you for your message. We would like to keep this conversation to the Glowleaf campaign we invited you to; anything else is outside the scope of this conversation. Here are the details of the collaboration.",
+    closing: "If you would like to go ahead, or have a question about these details, just reply to this email.",
+  },
 };
 
 const DECISION_OPENING = {
@@ -296,7 +316,16 @@ export async function draftEmail(i: DraftInput, writer: Writer | null, strict = 
             ? "After our best offer the creator still wants more than our budget. Opening (2 sentences): thank them warmly for their time and honesty, " +
               "and say kindly that our budget for this campaign is fixed and we cannot go beyond the amount shown below (the app adds it; do not mention any number). " +
               "Closing (1 sentence): we would love to work together on a future campaign. Do not leave the door open on this campaign's fee."
-            : undefined;
+            : i.kind === "answer"
+              ? "The creator asked a question about this collaboration. Do NOT answer it from your own knowledge and do not add any fact. " +
+                "Opening (1-2 sentences): thank them and say the details of the collaboration follow. " +
+                "Closing (1 sentence): if they are happy to go ahead they can reply to confirm, or ask about these details. No numbers or dates."
+              : i.kind === "off_topic"
+                ? "The creator asked about something unrelated to this campaign. Do NOT answer it or comment on it. " +
+                  "Opening (2 sentences): thank them, and say politely that we would like to keep this conversation to the Glowleaf campaign we invited them to " +
+                  "and that anything else is outside the scope of this conversation; say the details of the collaboration follow. " +
+                  "Closing (1 sentence): they can reply to go ahead or with a question about these details. No numbers or dates."
+                : undefined;
     const w = parseWording(
       await writer.write({
         kind: i.kind, audience: isManager(i.kind) ? "manager" : "creator", creatorName: i.creatorName,

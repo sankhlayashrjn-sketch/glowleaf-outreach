@@ -13,6 +13,7 @@ const time = (d: Date) => d.toLocaleTimeString("en-IN", { hour: "2-digit", minut
 const WHAT: Record<string, string> = {
   invite: "invite", counter: "counter offer", clarify: "clarifying question", reminder: "reminder", confirm: "confirmation",
   thanks: "thank-you", polite_no: "polite no", holding: "holding reply", decision: "reply with your decision",
+  answer: "answer to their question", off_topic: "out-of-scope reply",
 };
 
 /** `last` is the newest email to this creator about this invite (any state), if any. */

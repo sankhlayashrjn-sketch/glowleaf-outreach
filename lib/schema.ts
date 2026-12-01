@@ -33,6 +33,7 @@ const STATEMENTS = [
      body text, note text, received_at timestamptz, dedupe_key text UNIQUE,
      created_at timestamptz NOT NULL DEFAULT now())`,
   `ALTER TABLE invites ADD COLUMN IF NOT EXISTS approved_note text`, // extra request the manager approved
+  `ALTER TABLE invites ADD COLUMN IF NOT EXISTS questions_answered int NOT NULL DEFAULT 0`, // replies sent to creator questions
   `ALTER TABLE emails ADD COLUMN IF NOT EXISTS gmail_thread_id text`,
   `ALTER TABLE emails ADD COLUMN IF NOT EXISTS draft_input jsonb`,  // what the draft was built from (for redraft)
   `CREATE TABLE IF NOT EXISTS lessons (

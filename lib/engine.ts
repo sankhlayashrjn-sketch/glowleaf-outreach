@@ -32,6 +32,7 @@ export type Inv = {
   status: Status; fee: number | null; currentOffer: number; counterSent: boolean; clarifySent: boolean;
   reminderSent: boolean; waitingKind: InviteState["waitingKind"]; waitingSince: Date | null;
   approvedNote: string | null; // extra request the manager approved; counts as covered by the brief from then on
+  questionsAnswered: number;   // replies already sent to creator questions
 };
 export type Cre = { creatorId: string; name: string; email: string; standard: number; max: number; optedOut: boolean };
 
@@ -47,6 +48,7 @@ const toInv = (r: Row, standard: number): Inv => ({
   reminderSent: r.reminder_sent as boolean, waitingKind: (r.waiting_kind as Inv["waitingKind"]) ?? null,
   waitingSince: r.waiting_since ? new Date(r.waiting_since as string) : null,
   approvedNote: (r.approved_note as string) ?? null,
+  questionsAnswered: Number(r.questions_answered ?? 0),
 });
 
 export async function loadCreators(campaignId: number): Promise<Map<string, Cre>> {
@@ -67,7 +69,7 @@ export async function saveInvite(i: Inv): Promise<void> {
   const db = sql();
   await db`UPDATE invites SET status = ${i.status}, fee = ${i.fee}, current_offer = ${i.currentOffer},
     counter_sent = ${i.counterSent}, clarify_sent = ${i.clarifySent}, reminder_sent = ${i.reminderSent},
-    waiting_kind = ${i.waitingKind}, waiting_since = ${i.waitingSince}, approved_note = ${i.approvedNote} WHERE campaign_id = ${i.campaignId} AND invite_id = ${i.inviteId}`;
+    waiting_kind = ${i.waitingKind}, waiting_since = ${i.waitingSince}, approved_note = ${i.approvedNote}, questions_answered = ${i.questionsAnswered} WHERE campaign_id = ${i.campaignId} AND invite_id = ${i.inviteId}`;
   // true duplicates copy the first invite's result
   await db`UPDATE invites SET status = ${i.status}, fee = ${i.fee} WHERE campaign_id = ${i.campaignId} AND copy_of = ${i.inviteId}`;
 }
@@ -75,6 +77,7 @@ export async function saveInvite(i: Inv): Promise<void> {
 export const toState = (i: Inv, c: Cre): InviteState => ({
   status: i.status, standard: c.standard, max: c.max, currentOffer: i.currentOffer, counterSent: i.counterSent,
   clarifySent: i.clarifySent, reminderSent: i.reminderSent, waitingKind: i.waitingKind, waitingSince: i.waitingSince,
+  questionsAnswered: i.questionsAnswered,
 });
 
 export const FINAL: Status[] = ["CONFIRMED", "DECLINED", "NO_RESPONSE", "ESCALATED"];
@@ -265,8 +268,12 @@ export async function processReply(
   for (const { inv, c, d } of decided) {
     inv.status = d.status; inv.fee = d.fee; inv.currentOffer = d.currentOffer;
     inv.counterSent = d.counterSent; inv.clarifySent = d.clarifySent;
-    inv.waitingKind = d.waitingKind; inv.waitingSince = null; // clock restarts when the next email is really sent
-    if (d.waitingKind) inv.reminderSent = false;
+    inv.questionsAnswered = d.questionsAnswered;
+    if (d.waitingKind) { // a new waiting point: its clock starts when that email is really sent
+      inv.waitingKind = d.waitingKind; inv.waitingSince = null; inv.reminderSent = false;
+    } else if (d.status !== "OPEN") { // finished: nothing to wait for
+      inv.waitingKind = null; inv.waitingSince = null;
+    } // still open with no new waiting point (a question was answered): keep the current clock running
     await saveInvite(inv);
     if (d.optOut) {
       await db`UPDATE creators SET opted_out = true WHERE campaign_id = ${campaignId} AND creator_id = ${c.creatorId}`;
