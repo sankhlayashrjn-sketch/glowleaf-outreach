@@ -5,6 +5,7 @@ import { deliver, envFromProcess, resendSender, type Env, type Sender, type Stor
 import { readReply, stripQuoted, type Classifier } from "./reader";
 import { decideReply, dueAction, firstInvite, type Decision, type EmailKind, type InviteState, type Status } from "./rules";
 import { ensureSchema, sql } from "./schema";
+import { claimPoll, gmailStatus, recentReplies, smartSender } from "./gmail";
 import { getWaits, neonStore, type Waits } from "./store";
 import { todayIST } from "./validate";
 
@@ -15,12 +16,15 @@ export type Deps = {
   lesson?: (emailType: string, before: string, after: string, notes: string) => Promise<string>; // Agent R, job 3
 };
 
-export const defaultDeps = (): Deps => ({
-  store: neonStore, sender: resendSender(), env: envFromProcess(), classifier: geminiClassifier(),
+export const defaultDeps = (): Deps => {
+  const env = envFromProcess();
+  return {
+  store: neonStore, sender: smartSender(resendSender(), !env.real), env, classifier: geminiClassifier(),
   writer: process.env.GEMINI_API_KEY && process.env.GEMINI_MODEL ? geminiWriter() : null,
   now: () => new Date(), pauseMs: 600, waits: getWaits,
   lesson: process.env.GEMINI_API_KEY && process.env.GEMINI_MODEL ? geminiLesson : undefined,
-});
+  };
+};
 
 export type Inv = {
   campaignId: number; inviteId: string; creatorId: string; campaignName: string; deliverables: string;
@@ -380,6 +384,44 @@ async function advanceCampaign(deps: Deps, campaignId: number, now: Date, w: Wai
 }
 
 /** Runs advanceOverdue and never throws (used at the start of every request and page load). */
+/**
+ * Which invites a Gmail reply is about: the [ID] tags in its subject that belong to this thread,
+ * else the invites of the last email we sent in the thread. Tags from other threads are ignored.
+ */
+export function invitesForReply(subject: string, sentInThread: string[][]): string[] {
+  const all = new Set(sentInThread.flat());
+  const tags = [...subject.matchAll(/\[([^\[\]]+)\]/g)].map((t) => t[1].trim()).filter((t) => all.has(t));
+  return tags.length ? [...new Set(tags)] : sentInThread[sentInThread.length - 1] ?? [];
+}
+
+/**
+ * Reads replies from Gmail, but only in threads this app started (never the rest of the inbox).
+ * Runs at most every 15 seconds. Each message is handled once (its Gmail id is the de-duplication key).
+ */
+export async function pollGmail(deps: Deps): Promise<number> {
+  if (!(await gmailStatus()).connected) return 0;
+  if (!(await claimPoll())) return 0;
+  const db = sql();
+  const rows = await db`SELECT gmail_thread_id AS t, invite_id, id FROM emails WHERE gmail_thread_id IS NOT NULL ORDER BY id`;
+  const byThread = new Map<string, string[][]>(); // thread → invite lists of the emails we sent in it
+  for (const r of rows) {
+    const k = r.t as string;
+    byThread.set(k, [...(byThread.get(k) ?? []), r.invite_id ? (r.invite_id as string).split(",") : []]);
+  }
+  if (!byThread.size) return 0;
+  const msgs = await recentReplies(new Set(byThread.keys()), async (id) =>
+    (await db`SELECT 1 FROM replies WHERE dedupe_key = ${"gmail:" + id} OR dedupe_key LIKE ${"gmail:" + id + ":%"}`).length > 0);
+  let handled = 0;
+  for (const m of msgs) {
+    const ids = invitesForReply(m.subject, byThread.get(m.threadId) ?? []);
+    if (!ids.length || !m.text) continue;
+    const r = await processReply(deps, { inviteIds: ids, text: m.text, receivedAt: m.at, dedupeKey: `gmail:${m.id}` }).catch(() => null);
+    if (r?.ok) handled++;
+  }
+  return handled;
+}
+
 export async function tick(campaignId?: number): Promise<void> {
   try { await advanceOverdue(defaultDeps(), campaignId); } catch { /* never block the request */ }
+  try { await pollGmail(defaultDeps()); } catch { /* a Gmail problem must never break a page */ }
 }

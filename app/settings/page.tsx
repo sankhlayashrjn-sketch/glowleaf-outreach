@@ -1,19 +1,49 @@
 import { DbProblem, Screen } from "@/components/Screen";
 import { SettingsForm } from "@/components/SettingsForm";
 import { missingEnv } from "@/lib/env";
+import { gmailStatus } from "@/lib/gmail";
+import { envFromProcess } from "@/lib/outbox";
 import { dbProblem } from "@/lib/queries";
 import { getWaits, neonStore } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
-export default async function Settings() {
+export default async function Settings({ searchParams }: { searchParams: Promise<{ gmail?: string; msg?: string }> }) {
+  const sp = await searchParams;
   const problem = await dbProblem();
   const missing = missingEnv();
+  const gmail = problem ? null : await gmailStatus().catch(() => null);
+  const env = envFromProcess();
+
   return (
     <Screen title="Settings" sub="Open to anyone with the link. There is no login.">
       {problem ? <DbProblem missing={problem} /> : (
         <SettingsForm mode={await neonStore.getMode()} {...await getWaits()} />
       )}
+
+      <section className="card" style={{ marginTop: 16 }}>
+        <h2>Gmail</h2>
+        <p className="sub">
+          When connected, emails are sent from this Gmail account, and Agent R reads replies in the threads it started.
+          It never opens the rest of the inbox.
+        </p>
+        {sp.msg && <div className={`alert ${sp.gmail === "ok" ? "ok" : "err"}`} style={{ marginBottom: 14 }} role="status">{sp.msg}</div>}
+        <div className="stats" style={{ marginBottom: 16 }}>
+          <div className="stat"><span>Account</span>
+            <b>{gmail?.connected ? gmail.email : gmail?.configured ? "Not connected" : "Google keys not set"}</b></div>
+          <div className="stat"><span>Emails go to</span>
+            <b>{env.real ? "The real recipients in the file" : `Your test inbox (${env.redirectTo ?? "not set"})`}</b></div>
+        </div>
+        {gmail?.configured && (
+          // a plain link: this leaves the app for Google's sign-in page
+          <a className="btn primary" href="/api/gmail/connect">{gmail.connected ? "Reconnect Gmail" : "Connect Gmail"}</a>
+        )}
+        <p className="hint" style={{ marginTop: 12 }}>
+          Sending to real recipients can only be switched on by the owner in Vercel (SEND_TO_REAL_RECIPIENTS), not from this page,
+          so nobody with the link can email real people. Once connected, only the same Gmail account can reconnect.
+        </p>
+      </section>
+
       <section className="card" style={{ marginTop: 16 }}>
         <h2>Setup check</h2>
         {missing.length === 0

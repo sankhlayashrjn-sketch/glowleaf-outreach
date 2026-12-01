@@ -9,6 +9,7 @@ export type EmailRow = {
   intendedTo: string; actualTo: string; subject: string; body: string;
   state: EmailState; sendResult: string | null; sentAt: Date | null;
   draftInput?: unknown; // the DraftInput this email was built from, so it can be redrafted
+  threadId?: string | null; // Gmail thread, so replies in it can be matched
 };
 export type NewEmail = Omit<EmailRow, "id" | "state" | "sendResult" | "sentAt" | "actualTo" | "mode">;
 
@@ -23,7 +24,7 @@ export interface Store {
 
 export type SendMsg = { from: string; to: string; subject: string; text: string; replyTo: string };
 export interface Sender {
-  send(m: SendMsg): Promise<{ ok: boolean; error?: string }>;
+  send(m: SendMsg): Promise<{ ok: boolean; error?: string; threadId?: string }>;
 }
 
 export function resendSender(): Sender {
@@ -35,8 +36,9 @@ export function resendSender(): Sender {
   };
 }
 
-export type Env = { from?: string; replyTo?: string; redirectTo?: string };
+export type Env = { from?: string; replyTo?: string; redirectTo?: string; real?: boolean }; // real: send to the real recipients
 export const envFromProcess = (): Env => ({
+  real: process.env.SEND_TO_REAL_RECIPIENTS === "true", // set only in Vercel, never from the open web UI
   from: process.env.RESEND_FROM, replyTo: process.env.RESEND_INBOUND_ADDRESS, redirectTo: process.env.REDIRECT_ALL_EMAIL_TO?.trim().toLowerCase(), // Resend's sandbox compares case-sensitively
 });
 
@@ -50,13 +52,15 @@ async function transmit(store: Store, sender: Sender, env: Env, row: EmailRow, a
     return { id: row.id, state: "failed", sentAt: null, error: why };
   };
   try {
-    if (!env.redirectTo) return await fail("REDIRECT_ALL_EMAIL_TO is not set, so nothing was sent");
+    // Real mode sends to the address from the Excel file. Otherwise everything goes to the sandbox address.
+    const to = env.real ? row.intendedTo : env.redirectTo;
+    if (!to) return await fail(env.real ? "This email has no recipient address, so nothing was sent" : "REDIRECT_ALL_EMAIL_TO is not set, so nothing was sent");
     if (!env.from) return await fail("RESEND_FROM is not set, so nothing was sent");
-    const text = `Intended for: ${row.intendedTo}\n\n${row.body}`;
-    const r = await sender.send({ from: env.from, to: env.redirectTo, subject: row.subject, text, replyTo: env.replyTo ?? "" });
+    const text = env.real ? row.body : `Intended for: ${row.intendedTo}\n\n${row.body}`;
+    const r = await sender.send({ from: env.from, to, subject: row.subject, text, replyTo: env.replyTo ?? "" });
     if (!r.ok) return await fail(r.error ?? "send failed");
     const sentAt = new Date();
-    await store.updateEmail(row.id, { state: "sent", sendResult: "sent", sentAt, actualTo: env.redirectTo });
+    await store.updateEmail(row.id, { state: "sent", sendResult: "sent", sentAt, actualTo: to, threadId: r.threadId ?? null });
     await store.audit(actor, "sent", row.inviteId, row.subject);
     return { id: row.id, state: "sent", sentAt };
   } catch (e) {

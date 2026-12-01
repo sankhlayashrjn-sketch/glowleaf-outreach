@@ -118,10 +118,21 @@ error case. Regenerate them with `node scripts/make-samples.mjs`.
    Create a webhook for `email.received` pointing at `https://<your-app>/api/webhooks/resend` and set its signing
    secret as `RESEND_WEBHOOK_SECRET`.
 4. **Vercel:** import the GitHub repo, add the env vars below, deploy.
+5. **Gmail (optional, sends from your Gmail and reads replies):** in Google Cloud create an OAuth client (Web application),
+   enable the Gmail API, allow the scopes `gmail.send` and `gmail.readonly`, add your Gmail as a test user, and add the
+   redirect URI `https://<your-app>/api/gmail/callback`. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, then press
+   **Connect Gmail** on Settings. Agent R only reads replies in threads the app started, never the rest of the inbox.
+   The Google login is stored encrypted; once connected, only the same account can reconnect. While the Google app is
+   unverified, Google ends the login after 7 days, so press **Reconnect Gmail** weekly. If Gmail fails while the test
+   redirect is on, the app falls back to Resend.
+6. **Real recipients (owner only):** by default every email goes to `REDIRECT_ALL_EMAIL_TO`. To email the real addresses
+   from the file, set `SEND_TO_REAL_RECIPIENTS=true` in Vercel and redeploy. It is deliberately not a switch in the open
+   web page, so nobody with the link can email real people.
 
 ```
 DATABASE_URL  GEMINI_API_KEY  GEMINI_MODEL  RESEND_API_KEY  RESEND_FROM  RESEND_INBOUND_ADDRESS
 REDIRECT_ALL_EMAIL_TO  RESEND_WEBHOOK_SECRET  REMINDER_AFTER_MIN (default 30)  NO_RESPONSE_AFTER_MIN (default 60)
+optional: GOOGLE_CLIENT_ID  GOOGLE_CLIENT_SECRET  SEND_TO_REAL_RECIPIENTS (true to email the real addresses)
 ```
 If any are missing, the app still starts, and `/api/health` and Settings list the missing names (never values).
 
