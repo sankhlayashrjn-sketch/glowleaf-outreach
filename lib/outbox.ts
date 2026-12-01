@@ -84,7 +84,8 @@ export async function deliver(
   }
   const mode = await store.getMode();
   const row: Omit<EmailRow, "id"> = {
-    ...e, mode, actualTo: env.redirectTo ?? "", state: mode === "auto" ? "queued" : "pending_review", sendResult: null, sentAt: null,
+    ...e, mode, actualTo: (env.real ? e.intendedTo : env.redirectTo) ?? "", // where it will actually go
+    state: mode === "auto" ? "queued" : "pending_review", sendResult: null, sentAt: null,
   };
   const id = await store.insertEmail(row);
   await store.audit("agent_r", "drafted", e.inviteId, `${e.kind}: ${e.subject}`);

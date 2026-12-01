@@ -91,6 +91,12 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
                 <span className="statuscell">
                   <span className={`chip ${i.status}`}>{LABEL[i.status]}</span>
                   <StageLine s={stageOf(i, lastEmail.get(i.inviteId), id, waits)} />
+                  {r && !i.copyOf && (
+                    <span className="lastreply" title={r.body}>
+                      Last reply {r.at.toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" })}:{" "}
+                      {r.note || `“${r.body.slice(0, 80)}”`}
+                    </span>
+                  )}
                 </span>
                 <span className="num">{i.status === "CONFIRMED" && i.fee !== null ? money(i.fee) : <span className="muted">-</span>}</span>
                 <span className="end">

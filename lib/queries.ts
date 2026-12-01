@@ -23,7 +23,7 @@ export async function campaignView(id: number) {
   const c = (await sql()`SELECT id, created_at, campaign_date::text AS campaign_date, summary_sent FROM campaigns WHERE id = ${id}`)[0];
   if (!c) return null;
   const [invites, creators] = await Promise.all([loadInvites(id), loadCreators(id)]);
-  const lastReply = await sql()`SELECT DISTINCT ON (invite_id) invite_id, body, note FROM replies
+  const lastReply = await sql()`SELECT DISTINCT ON (invite_id) invite_id, body, note, COALESCE(received_at, created_at) AS at FROM replies
     WHERE campaign_id = ${id} AND list = 'processed' ORDER BY invite_id, id DESC`;
   // Newest creator email per invite (an email can cover several invites: "INV-002,INV-013").
   const mails = await sql()`SELECT id, invite_id, kind, state FROM emails WHERE campaign_id = ${id}
@@ -33,7 +33,7 @@ export async function campaignView(id: number) {
     lastEmail.set(inv, { id: m.id as number, kind: m.kind as string, state: m.state as string });
   return {
     campaign: c, invites, creators, lastEmail,
-    lastReply: new Map(lastReply.map((r) => [r.invite_id as string, { body: r.body as string, note: r.note as string }])),
+    lastReply: new Map(lastReply.map((r) => [r.invite_id as string, { body: r.body as string, note: r.note as string, at: new Date(r.at as string) }])),
   };
 }
 

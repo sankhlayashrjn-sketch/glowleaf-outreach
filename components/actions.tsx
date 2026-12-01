@@ -1,7 +1,7 @@
 "use client";
 // Small client controls. Each calls an API route, then refreshes the server-rendered page.
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { Icon } from "./icons";
 
 type ApiResult = { ok: boolean; errors?: string[]; [k: string]: unknown };
@@ -39,6 +39,22 @@ export function useAction() {
 export function Feedback({ error, note }: { error: string | null; note?: string | null }) {
   if (error) return <div className="alert err toast" role="alert">{error}</div>;
   if (note) return <div className="alert ok toast" role="status">{note}</div>;
+  return null;
+}
+
+/**
+ * Refreshes the open page every 20 seconds while the tab is visible. Each refresh runs the server-side check
+ * (Gmail replies, reminders, no-response, summary), so new replies show up without pressing anything.
+ * There are no background timers on Vercel Hobby, so this only runs while someone has the app open.
+ */
+export function AutoRefresh({ everyMs = 20_000 }: { everyMs?: number }) {
+  const router = useRouter();
+  useEffect(() => {
+    const t = setInterval(() => { if (document.visibilityState === "visible") router.refresh(); }, everyMs);
+    const onShow = () => { if (document.visibilityState === "visible") router.refresh(); };
+    document.addEventListener("visibilitychange", onShow);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", onShow); };
+  }, [router, everyMs]);
   return null;
 }
 

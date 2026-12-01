@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Manrope } from "next/font/google";
 import { Rail } from "@/components/Rail";
-import { CheckNow } from "@/components/actions";
+import { AutoRefresh, CheckNow } from "@/components/actions";
 import Link from "next/link";
 import { sql } from "@/lib/schema";
 import { neonStore } from "@/lib/store";
@@ -42,6 +42,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
                 </div>
               )}
               <CheckNow />
+              <AutoRefresh />
             </div>
             {children}
           </div>
