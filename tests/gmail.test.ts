@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildMime, decrypt, encrypt, extractText, parseGmailMessage } from "@/lib/gmail";
+import { buildMime, decrypt, encrypt, extractText, needsReconnect, parseGmailMessage, type GmailStatus } from "@/lib/gmail";
 import { invitesForReply } from "@/lib/engine";
 import { deliver, type EmailRow, type Env, type Sender, type Store } from "@/lib/outbox";
 
@@ -16,6 +16,26 @@ describe("stored Google login is encrypted", () => {
     process.env.GOOGLE_CLIENT_SECRET = "other";
     expect(() => decrypt(blob)).toThrow();
     process.env.GOOGLE_CLIENT_SECRET = "test-secret";
+  });
+});
+
+describe("Gmail login expiry warning", () => {
+  const now = new Date("2026-12-05T12:00:00Z");
+  const s = (o: Partial<GmailStatus>): GmailStatus => ({
+    configured: true, connected: true, email: "a@b.co", connectedAt: null, expiresAt: null, broken: null, ...o,
+  });
+  it("no warning when the login has more than 2 days left", () => {
+    expect(needsReconnect(s({ expiresAt: new Date("2026-12-08T07:00:00Z") }), now)).toBe(false);
+  });
+  it("warns within 2 days of the end", () => {
+    expect(needsReconnect(s({ expiresAt: new Date("2026-12-07T07:00:00Z") }), now)).toBe(true);
+  });
+  it("warns at once when Google has already ended the login", () => {
+    expect(needsReconnect(s({ broken: "Google ended the Gmail login." }), now)).toBe(true);
+  });
+  it("never warns with no time limit, or when Gmail is not connected", () => {
+    expect(needsReconnect(s({ expiresAt: null }), now)).toBe(false);
+    expect(needsReconnect(s({ connected: false, broken: "x" }), now)).toBe(false);
   });
 });
 

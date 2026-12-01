@@ -131,7 +131,7 @@ error case. Regenerate them with `node scripts/make-samples.mjs`.
    redirect URI `https://<your-app>/api/gmail/callback`. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, then press
    **Connect Gmail** on Settings. Agent R only reads replies in threads the app started, never the rest of the inbox.
    The Google login is stored encrypted; once connected, only the same account can reconnect. While the Google app is
-   unverified, Google ends the login after 7 days, so press **Reconnect Gmail** weekly. If Gmail fails while the test
+   in Testing status, Google ends the login after 7 days: Settings shows the end date and every page shows a Reconnect banner 2 days before (or as soon as Google refuses the login). Make the Google app Internal or In production and set GOOGLE_LOGIN_NO_EXPIRY=true to remove the limit. If Gmail fails while the test
    redirect is on, the app falls back to Resend.
 6. **Real recipients (owner only):** by default every email goes to `REDIRECT_ALL_EMAIL_TO`. To email the real addresses
    from the file, set `SEND_TO_REAL_RECIPIENTS=true` in Vercel and redeploy. It is deliberately not a switch in the open

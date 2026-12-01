@@ -33,6 +33,14 @@ export default async function Settings({ searchParams }: { searchParams: Promise
             <b>{gmail?.connected ? gmail.email : gmail?.configured ? "Not connected" : "Google keys not set"}</b></div>
           <div className="stat"><span>Emails go to</span>
             <b>{env.real ? "The real recipients in the file" : `Your test inbox (${env.redirectTo ?? "not set"})`}</b></div>
+          {gmail?.connected && (
+            <div className="stat"><span>Login ends</span>
+              <b style={{ color: gmail.broken ? "var(--red)" : undefined }}>
+                {gmail.broken ? "Ended. Reconnect now"
+                  : gmail.expiresAt ? gmail.expiresAt.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" })
+                  : "No time limit"}
+              </b></div>
+          )}
         </div>
         {gmail?.configured && (
           // a plain link: this leaves the app for Google's sign-in page

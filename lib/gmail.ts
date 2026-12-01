@@ -40,9 +40,32 @@ export function decrypt(blob: string): string {
 
 export const googleConfigured = () => !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
 
-export async function gmailStatus(): Promise<{ configured: boolean; connected: boolean; email: string | null }> {
-  const [t, e] = await Promise.all([getSetting("gmail_refresh_token"), getSetting("gmail_email")]);
-  return { configured: googleConfigured(), connected: !!t, email: e };
+/** Google ends logins after 7 days while the Google app's publishing status is "Testing". */
+const TESTING_LIFE_MS = 7 * 86_400_000;
+/** Owner sets GOOGLE_LOGIN_NO_EXPIRY=true in Vercel once the Google app is Internal or In production. */
+const noExpiry = () => process.env.GOOGLE_LOGIN_NO_EXPIRY === "true";
+
+export type GmailStatus = {
+  configured: boolean; connected: boolean; email: string | null;
+  connectedAt: Date | null;
+  expiresAt: Date | null;   // when Google ends this login; null = no time limit (Google app not in Testing)
+  broken: string | null;    // set when Google has already refused the login
+};
+
+export async function gmailStatus(): Promise<GmailStatus> {
+  const [t, e, at, exp, broken] = await Promise.all(
+    ["gmail_refresh_token", "gmail_email", "gmail_connected_at", "gmail_expires_at", "gmail_error"].map(getSetting));
+  return {
+    configured: googleConfigured(), connected: !!t, email: e,
+    connectedAt: at ? new Date(at) : null, expiresAt: exp && !noExpiry() ? new Date(exp) : null, broken: broken || null,
+  };
+}
+
+/** True when the login needs the manager soon: already refused, or Google ends it within `withinMs`. */
+export function needsReconnect(s: GmailStatus, now = new Date(), withinMs = 2 * 86_400_000): boolean {
+  if (!s.connected) return false;
+  if (s.broken) return true;
+  return !!s.expiresAt && s.expiresAt.getTime() - now.getTime() <= withinMs;
 }
 
 // ---------- OAuth ----------
@@ -60,7 +83,10 @@ async function tokenCall(params: Record<string, string>) {
     method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ client_id: process.env.GOOGLE_CLIENT_ID ?? "", client_secret: process.env.GOOGLE_CLIENT_SECRET ?? "", ...params }),
   });
-  const j = (await r.json()) as { access_token?: string; refresh_token?: string; expires_in?: number; scope?: string; error?: string; error_description?: string };
+  const j = (await r.json()) as {
+    access_token?: string; refresh_token?: string; expires_in?: number; scope?: string; error?: string; error_description?: string;
+    refresh_token_expires_in?: number; // only sent when Google limits the login's lifetime (app in Testing: 7 days)
+  };
   if (!r.ok) throw new Error(j.error_description ?? j.error ?? `Google token error ${r.status}`);
   return j;
 }
@@ -80,6 +106,12 @@ export async function connectWithCode(code: string, redirectUri: string): Promis
     throw new Error(`Gmail is already connected to ${current}. Only that account can reconnect.`);
   await putSetting("gmail_refresh_token", encrypt(t.refresh_token));
   await putSetting("gmail_email", email);
+  await putSetting("gmail_connected_at", new Date().toISOString());
+  // Google does not report the 7-day Testing limit, so assume it unless the owner says the app has no limit.
+  const lifeMs = t.refresh_token_expires_in ? t.refresh_token_expires_in * 1000 : TESTING_LIFE_MS;
+  await putSetting("gmail_expires_at", noExpiry() && !t.refresh_token_expires_in ? "" : new Date(Date.now() + lifeMs).toISOString());
+  await putSetting("gmail_error", "");
+  cached = null;
   return email;
 }
 
@@ -89,7 +121,16 @@ async function accessToken(): Promise<string> {
   if (cached && cached.until > Date.now() + 30_000) return cached.token;
   const blob = await getSetting("gmail_refresh_token");
   if (!blob) throw new Error("Gmail is not connected.");
-  const t = await tokenCall({ refresh_token: decrypt(blob), grant_type: "refresh_token" });
+  let t;
+  try {
+    t = await tokenCall({ refresh_token: decrypt(blob), grant_type: "refresh_token" });
+  } catch (e) {
+    // Google ended the login (expired after 7 days in Testing, or access removed): remember it so every page warns.
+    const msg = e instanceof Error ? e.message : String(e);
+    if (/invalid_grant|expired|revoked/i.test(msg))
+      await putSetting("gmail_error", "Google ended the Gmail login. Press Reconnect Gmail to keep sending.").catch(() => {});
+    throw e;
+  }
   cached = { token: t.access_token!, until: Date.now() + (t.expires_in ?? 3000) * 1000 };
   return cached.token;
 }
