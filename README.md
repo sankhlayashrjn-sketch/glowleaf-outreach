@@ -150,10 +150,14 @@ Local: `npm install`, put the env vars in `.env.local`, then `npm run dev`.
 
 - `npm test`: unit tests (validation, every negotiation rule, Agent R reading with a fake classifier, drafting checks,
   outbox and modes, redraft and lesson rules).
-- `node --env-file=.env.local node_modules/vitest/vitest.mjs run tests/live-*`: the same flows through the real Neon
-  database with fake email and fake Gemini (engine, time and summary, manager actions), plus real Gemini calls.
-- `node scripts/e2e.mjs <baseUrl>`: full end-to-end over HTTP with real Gemini and Resend: every outcome, reminders,
-  NO_RESPONSE and the summary exactly once (about 18 minutes).
+- `node --env-file=.env.local node_modules/vitest/vitest.mjs run tests/live-*`: the same flows through a real Neon
+  database with fake email and fake Gemini (engine, time and summary, manager actions, archive), plus real Gemini calls.
+  **They only ever use `TEST_DATABASE_URL`** (a separate Neon branch with no Gmail login); without it they are skipped,
+  and they refuse to run if it points at the production database. Never run them against production: the live app
+  processes every active campaign there and would email the test creators for real.
+- `node scripts/e2e.mjs <baseUrl>`: full end-to-end over HTTP with real Gemini: every outcome, reminders, NO_RESPONSE and
+  the summary exactly once (about 18 minutes). Run it against a local dev server on the test database; it refuses a
+  deployed URL unless `--live` is given, because it uploads a sample roster and sends real emails.
 
 ## Known limits
 

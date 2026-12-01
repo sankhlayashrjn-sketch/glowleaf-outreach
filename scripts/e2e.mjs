@@ -5,6 +5,12 @@
 import fs from "node:fs";
 
 const BASE = (process.argv[2] ?? "http://localhost:3111").replace(/\/$/, "");
+// The live app sends real email (from the connected Gmail) and shares the production database.
+if (!/localhost|127\.0\.0\.1/.test(BASE) && !process.argv.includes("--live")) {
+  console.error("Refusing to run against a deployed app: it uploads a sample roster and sends real emails.\n" +
+    "Run it against a local dev server that uses the test database, or add --live if you really mean it.");
+  process.exit(3);
+}
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const j = async (path, init) => {
   const r = await fetch(BASE + path, init);
