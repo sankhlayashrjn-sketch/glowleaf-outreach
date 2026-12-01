@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildMime, decrypt, encrypt, extractText } from "@/lib/gmail";
+import { buildMime, decrypt, encrypt, extractText, parseGmailMessage } from "@/lib/gmail";
 import { invitesForReply } from "@/lib/engine";
 import { deliver, type EmailRow, type Env, type Sender, type Store } from "@/lib/outbox";
 
@@ -46,6 +46,29 @@ describe("reading a reply", () => {
   });
   it("never returns attachment content", () => {
     expect(extractText({ mimeType: "application/pdf", body: { data: b("secret") } })).toBe("");
+  });
+});
+
+describe("a real Gmail API message", () => {
+  // Same shape Gmail returns for messages.get?format=full: subject and body are under `payload`.
+  const b = (s: string) => Buffer.from(s).toString("base64url");
+  const msg = {
+    id: "1a2307e649628dbe", threadId: "1a2307c5513712b4", internalDate: "1796102708000",
+    payload: {
+      mimeType: "multipart/alternative",
+      headers: [{ name: "From", value: "Yash <y@gmail.com>" }, { name: "Subject", value: "Re: [INV-001] Collaboration invitation from Glowleaf" }],
+      parts: [
+        { mimeType: "text/plain", body: { data: b("I am interested but I will need INR 14,000 for these deliverables.\r\n\r\nOn Mon, 1 Dec 2026 at 12:53, yash_sankhla wrote:\r\n> Hi Vishnu") } },
+        { mimeType: "text/html", body: { data: b("<div>I am interested…</div>") } },
+      ],
+    },
+  };
+  it("reads the subject and the reply text", () => {
+    const m = parseGmailMessage(msg);
+    expect(m.subject).toBe("Re: [INV-001] Collaboration invitation from Glowleaf");
+    expect(m.text).toContain("I will need INR 14,000");
+    expect(m.at.getTime()).toBe(1796102708000);
+    expect(invitesForReply(m.subject, [["INV-001"]])).toEqual(["INV-001"]);
   });
 });
 

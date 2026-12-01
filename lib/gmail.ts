@@ -160,6 +160,15 @@ export function extractText(p: Part): string {
 
 export type InboxMessage = { id: string; threadId: string; subject: string; text: string; at: Date };
 
+/** A Gmail API message (format=full): headers and body live under `payload`. */
+export type GmailMessage = { id: string; threadId: string; internalDate?: string; payload?: Part };
+
+export function parseGmailMessage(m: GmailMessage): InboxMessage {
+  const p = m.payload ?? {};
+  const subject = p.headers?.find((h) => h.name.toLowerCase() === "subject")?.value ?? "";
+  return { id: m.id, threadId: m.threadId, subject, text: extractText(p), at: new Date(Number(m.internalDate) || Date.now()) };
+}
+
 /** Recent inbox messages from other people (never our own sent mail), for the threads in `known`. */
 export async function recentReplies(known: Set<string>, alreadySeen: (id: string) => Promise<boolean>): Promise<InboxMessage[]> {
   const list = await g<{ messages?: { id: string; threadId: string }[] }>(
@@ -167,9 +176,7 @@ export async function recentReplies(known: Set<string>, alreadySeen: (id: string
   const out: InboxMessage[] = [];
   for (const m of list.messages ?? []) {
     if (!known.has(m.threadId) || (await alreadySeen(m.id))) continue; // other threads are never opened
-    const full = await g<Part & { internalDate?: string }>(`/messages/${m.id}?format=full`);
-    const subject = full.headers?.find((h) => h.name.toLowerCase() === "subject")?.value ?? "";
-    out.push({ id: m.id, threadId: m.threadId, subject, text: extractText(full), at: new Date(Number(full.internalDate) || Date.now()) });
+    out.push(parseGmailMessage(await g<GmailMessage>(`/messages/${m.id}?format=full`)));
   }
   return out;
 }
