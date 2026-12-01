@@ -2,9 +2,9 @@ import { DbProblem, Screen } from "@/components/Screen";
 import { SettingsForm } from "@/components/SettingsForm";
 import { missingEnv } from "@/lib/env";
 import { gmailStatus } from "@/lib/gmail";
-import { envFromProcess } from "@/lib/outbox";
+import { DAILY_CAP_MAX, envFromProcess } from "@/lib/outbox";
 import { dbProblem } from "@/lib/queries";
-import { getWaits, neonStore } from "@/lib/store";
+import { getDailyCap, getWaits, neonStore } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
@@ -15,11 +15,12 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const gmail = problem ? null : await gmailStatus().catch(() => null);
   const env = envFromProcess();
   const sentToday = problem ? null : await neonStore.sentToday!().catch(() => null);
+  const dailyCap = problem ? env.dailyCap! : await getDailyCap().catch(() => env.dailyCap!);
 
   return (
     <Screen title="Settings" sub="Open to anyone with the link. There is no login.">
       {problem ? <DbProblem missing={problem} /> : (
-        <SettingsForm mode={await neonStore.getMode()} {...await getWaits()} />
+        <SettingsForm mode={await neonStore.getMode()} {...await getWaits()} dailyCap={dailyCap} sentToday={sentToday} capMax={DAILY_CAP_MAX} />
       )}
 
       <section className="card" style={{ marginTop: 16 }}>
@@ -36,7 +37,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
             <b>{env.real ? "The real recipients in the file" : `Your test inbox (${env.redirectTo ?? "not set"})`}</b></div>
           {sentToday !== null && (
             <div className="stat"><span>Sent today (daily limit)</span>
-              <b style={{ color: sentToday >= (env.dailyCap ?? 200) ? "var(--red)" : undefined }}>{sentToday} / {env.dailyCap}</b></div>
+              <b style={{ color: sentToday >= dailyCap ? "var(--red)" : undefined }}>{sentToday} / {dailyCap}</b></div>
           )}
           {gmail?.connected && (
             <div className="stat"><span>Login ends</span>

@@ -46,6 +46,14 @@ describe("daily email cap", () => {
     expect(s.rows.get(r.id)?.sendResult).toContain("Daily limit of 200 emails reached");
     expect(sent.length).toBe(n);
   });
+  it("the limit saved on Settings wins over the default", async () => {
+    const s = { ...store(50), dailyCap: async () => 50 };
+    const r = await deliver(s, sender, { from: "f", redirectTo: "me@x.co", dailyCap: 200 }, mail);
+    expect(r.state).toBe("failed");
+    expect(s.rows.get(r.id)?.sendResult).toContain("Daily limit of 50 emails reached");
+    const ok = { ...store(50), dailyCap: async () => 51 };
+    expect((await deliver(ok, sender, { from: "f", redirectTo: "me@x.co", dailyCap: 200 }, mail)).state).toBe("sent");
+  });
 });
 
 describe("2-hour progress summary", () => {

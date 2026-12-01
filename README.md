@@ -152,7 +152,7 @@ error case. Regenerate them with `node scripts/make-samples.mjs`.
 DATABASE_URL  GEMINI_API_KEY  GEMINI_MODEL  RESEND_API_KEY  RESEND_FROM  RESEND_INBOUND_ADDRESS
 REDIRECT_ALL_EMAIL_TO  RESEND_WEBHOOK_SECRET  REMINDER_AFTER_MIN (default 30)  NO_RESPONSE_AFTER_MIN (default 60)
 optional: GOOGLE_CLIENT_ID  GOOGLE_CLIENT_SECRET  SEND_TO_REAL_RECIPIENTS (true to email the real addresses)
-          DAILY_EMAIL_CAP (default 200)  GOOGLE_LOGIN_NO_EXPIRY
+          DAILY_EMAIL_CAP (default 200; the Settings screen value wins)  GOOGLE_LOGIN_NO_EXPIRY
 ```
 If any are missing, the app still starts, and `/api/health` and Settings list the missing names (never values).
 
@@ -175,7 +175,7 @@ Local: `npm install`, put the env vars in `.env.local`, then `npm run dev`.
 
 - **Gmail login:** while the Google app is in Testing status the login ends after 7 days; reconnect on Settings
   (a banner warns 2 days before). If it ends, emails fail with a clear reason and replies are not read until reconnected.
-- **Daily cap:** at most `DAILY_EMAIL_CAP` (200) emails are sent per day (India time), below Gmail's own limit.
+- **Daily cap:** at most 200 emails are sent per day (India time), changeable on Settings (1 to 2,000, Gmail's own limit).
   Past it, emails are marked failed with "Daily limit … reached"; the count is on Settings.
 - **Gemini limits:** busy or rate-limited calls are retried 3 times (about 13 s); if they still fail, the reply is
   treated as unclear and emails use a plain template.

@@ -1,5 +1,5 @@
 import { ensureSchema, sql } from "./schema";
-import type { EmailRow, Mode, Store } from "./outbox";
+import { envFromProcess, type EmailRow, type Mode, type Store } from "./outbox";
 import { noResponseAfterMin, reminderAfterMin } from "./env";
 
 type DbRow = Record<string, unknown>;
@@ -36,6 +36,18 @@ export async function setWaits(w: Waits): Promise<void> {
     await db`INSERT INTO settings (key, value) VALUES (${k}, ${String(n)}) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
 }
 
+/** Daily email limit: the Settings screen value if saved, else DAILY_EMAIL_CAP, else 200. */
+export async function getDailyCap(): Promise<number> {
+  await ensureSchema();
+  const r = await sql()`SELECT value FROM settings WHERE key = 'daily_email_cap'`;
+  return Number(r[0]?.value) || envFromProcess().dailyCap!;
+}
+
+export async function setDailyCap(n: number): Promise<void> {
+  await ensureSchema();
+  await sql()`INSERT INTO settings (key, value) VALUES ('daily_email_cap', ${String(n)}) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
+}
+
 export const neonStore: Store = {
   async getMode() {
     await ensureSchema();
@@ -68,6 +80,7 @@ export const neonStore: Store = {
     const r = await sql()`SELECT COUNT(*)::int AS n FROM emails WHERE state = 'sent' AND sent_at >= ${start}`;
     return r[0].n as number;
   },
+  dailyCap: getDailyCap,
   async findThread(campaignId, subject) {
     if (campaignId === null) return null;
     const r = await sql()`SELECT gmail_thread_id FROM emails WHERE campaign_id = ${campaignId} AND subject = ${subject}

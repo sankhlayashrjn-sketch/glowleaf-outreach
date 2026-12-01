@@ -24,6 +24,8 @@ export interface Store {
   findThread?(campaignId: number | null, subject: string): Promise<string | null>;
   /** Emails actually sent today (India time), for the daily cap. */
   sentToday?(): Promise<number>;
+  /** Daily limit saved on the Settings screen, if any (overrides env.dailyCap). */
+  dailyCap?(): Promise<number | null>;
 }
 
 export type SendMsg = { from: string; to: string; subject: string; text: string; replyTo: string; threadId?: string };
@@ -49,6 +51,8 @@ export const envFromProcess = (): Env => ({
 
 /** At most this many emails a day (manager's safeguard, 2026-12-01), so a mistake can't flood people. */
 export const DAILY_CAP_DEFAULT = 200;
+/** Gmail (Google Workspace) sends at most 2,000 a day, so the setting can't go above that. */
+export const DAILY_CAP_MAX = 2000;
 
 export type Delivered = { id: number; state: EmailState; sentAt: Date | null; error?: string };
 
@@ -64,8 +68,9 @@ async function transmit(store: Store, sender: Sender, env: Env, row: EmailRow, a
     const to = env.real ? row.intendedTo : env.redirectTo;
     if (!to) return await fail(env.real ? "This email has no recipient address, so nothing was sent" : "REDIRECT_ALL_EMAIL_TO is not set, so nothing was sent");
     if (!env.from) return await fail("RESEND_FROM is not set, so nothing was sent");
-    if (env.dailyCap && store.sentToday && (await store.sentToday()) >= env.dailyCap)
-      return await fail(`Daily limit of ${env.dailyCap} emails reached, so this was not sent. Sending resumes tomorrow.`);
+    const cap = (await store.dailyCap?.().catch(() => null)) ?? env.dailyCap;
+    if (cap && store.sentToday && (await store.sentToday()) >= cap)
+      return await fail(`Daily limit of ${cap} emails reached, so this was not sent. Sending resumes tomorrow.`);
     const text = env.real ? row.body : `Intended for: ${row.intendedTo}\n\n${row.body}`;
     const threadId = (await store.findThread?.(row.campaignId, row.subject).catch(() => null)) ?? undefined;
     const r = await sender.send({ from: env.from, to, subject: row.subject, text, replyTo: env.replyTo ?? "", threadId });
