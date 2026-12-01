@@ -43,12 +43,16 @@ export async function outbox(campaignId?: number) {
     : sql()`SELECT * FROM emails ORDER BY id DESC LIMIT 300`;
 }
 
+/** One reply list, or "all". Each row carries the invite's current status so the screen can say what happened. */
 export async function repliesList(list: string) {
-  return sql()`SELECT id, campaign_id, invite_id, body, note, received_at, created_at FROM replies
-    WHERE list = ${list} ORDER BY id DESC LIMIT 200`;
+  return sql()`SELECT r.id, r.campaign_id, r.invite_id, r.list, r.body, r.note, r.received_at, r.created_at, i.status
+    FROM replies r LEFT JOIN invites i ON i.campaign_id = r.campaign_id AND i.invite_id = r.invite_id
+    WHERE ${list} = 'all' OR r.list = ${list} ORDER BY r.id DESC LIMIT 200`;
 }
 
 export async function replyCounts(): Promise<Record<string, number>> {
   const r = await sql()`SELECT list, COUNT(*)::int AS n FROM replies GROUP BY list`;
-  return Object.fromEntries(r.map((x) => [x.list as string, x.n as number]));
+  const counts: Record<string, number> = Object.fromEntries(r.map((x) => [x.list as string, x.n as number]));
+  counts.all = Object.values(counts).reduce((a, b) => a + b, 0);
+  return counts;
 }
