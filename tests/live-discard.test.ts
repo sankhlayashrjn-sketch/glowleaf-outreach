@@ -37,8 +37,7 @@ describe.skipIf(!process.env.DATABASE_URL)("delete a draft from the review queue
     const db = sql();
     for (const t of ["emails", "replies", "invites", "creators"]) await db.query(`DELETE FROM ${t} WHERE campaign_id = $1`, [cid]);
     await db`DELETE FROM campaigns WHERE id = ${cid}`;
-    const m = (await db`SELECT COALESCE(MAX(id), 1)::int AS m FROM campaigns`)[0].m;
-    await db`SELECT setval('campaigns_id_seq', ${m})`; // keep the user's campaign numbers tidy
+    await db`SELECT setval('campaigns_id_seq', (SELECT COALESCE(MAX(id), 0) + 1 FROM campaigns), false)`; // keep numbering tidy // keep the user's campaign numbers tidy
   }, 60000);
 
   it("deleting a first invite closes it as Declined, and its true duplicate follows; nothing is sent", async () => {

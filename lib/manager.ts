@@ -18,6 +18,8 @@ export async function decideEscalation(
   deps: Deps, o: { campaignId: number; inviteId: string; decision: Decision; text?: string },
 ): Promise<Result> {
   await ensureSchema();
+  if ((await sql()`SELECT 1 FROM campaigns WHERE id = ${o.campaignId} AND archived_at IS NOT NULL`).length)
+    return { ok: false, error: `Campaign ${o.campaignId} is archived. Restore it first.`, status: 409 };
   const inv = (await loadInvites(o.campaignId)).find((i) => i.inviteId === o.inviteId);
   if (!inv) return { ok: false, error: `Invite ${o.inviteId} not found.`, status: 404 };
   if (inv.status !== "ESCALATED") return { ok: false, error: `${o.inviteId} is ${inv.status}, not waiting for an escalation decision.`, status: 409 };
@@ -50,6 +52,8 @@ export async function changeStatus(
 ): Promise<Result> {
   await ensureSchema();
   if (o.to !== "DECLINED") return { ok: false, error: "Only CONFIRMED → DECLINED is allowed.", status: 400 };
+  if ((await sql()`SELECT 1 FROM campaigns WHERE id = ${o.campaignId} AND archived_at IS NOT NULL`).length)
+    return { ok: false, error: `Campaign ${o.campaignId} is archived. Restore it first.`, status: 409 };
   const inv = (await loadInvites(o.campaignId)).find((i) => i.inviteId === o.inviteId);
   if (!inv) return { ok: false, error: `Invite ${o.inviteId} not found.`, status: 404 };
   if (inv.copyOf) return { ok: false, error: `${o.inviteId} copies ${inv.copyOf}. Change ${inv.copyOf} instead.`, status: 409 };
@@ -59,6 +63,35 @@ export async function changeStatus(
   await saveInvite(inv); // copies follow
   await deps.store.audit("manager", "status_change", inv.inviteId, `CONFIRMED (${oldFee}) → DECLINED`).catch(() => {});
   return { ok: true, inviteId: inv.inviteId, status: inv.status };
+}
+
+// ---------- archive (manager's decision, 2026-12-01) ----------
+
+/**
+ * Archive: the campaign stops completely (no emails, reminders, reply handling or summary) and is hidden from
+ * every list. Drafts waiting for review go "on hold". Restore undoes it: on-hold drafts return to the review
+ * queue, and waiting timers restart from now so nobody is marked "no response" for the time it was archived.
+ */
+export async function setArchived(deps: Deps, o: { campaignId: number; archived: boolean; editor?: string }): Promise<Result> {
+  await ensureSchema();
+  const db = sql();
+  const c = (await db`SELECT id, archived_at FROM campaigns WHERE id = ${o.campaignId}`)[0];
+  if (!c) return { ok: false, error: `Campaign ${o.campaignId} not found.`, status: 404 };
+  if (!!c.archived_at === o.archived) return { ok: true, unchanged: true };
+  if (o.archived) {
+    await db.transaction([
+      db`UPDATE campaigns SET archived_at = now() WHERE id = ${o.campaignId}`,
+      db`UPDATE emails SET state = 'on_hold' WHERE campaign_id = ${o.campaignId} AND state = 'pending_review'`,
+    ]);
+  } else {
+    await db.transaction([
+      db`UPDATE campaigns SET archived_at = NULL WHERE id = ${o.campaignId}`,
+      db`UPDATE emails SET state = 'pending_review' WHERE campaign_id = ${o.campaignId} AND state = 'on_hold'`,
+      db`UPDATE invites SET waiting_since = now() WHERE campaign_id = ${o.campaignId} AND status = 'OPEN' AND waiting_since IS NOT NULL`,
+    ]);
+  }
+  await deps.store.audit(o.editor ?? "manager", o.archived ? "campaign_archived" : "campaign_restored", null, `campaign ${o.campaignId}`).catch(() => {});
+  return { ok: true, archived: o.archived };
 }
 
 // ---------- lessons (7.3, guardrails 8-14) ----------

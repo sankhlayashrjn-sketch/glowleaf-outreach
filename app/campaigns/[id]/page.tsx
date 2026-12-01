@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { EscalationDecision, MarkDeclined } from "@/components/InviteActions";
+import { ArchiveButton, EscalationDecision, MarkDeclined } from "@/components/InviteActions";
 import { DbProblem, Screen } from "@/components/Screen";
 import { Icon } from "@/components/icons";
 import { campaignView, dbProblem } from "@/lib/queries";
@@ -55,10 +55,20 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
 
   return (
     <Screen
-      title={name} back="/campaigns"
+      title={name} back={campaign.archived_at ? "/campaigns?view=archive" : "/campaigns"}
       sub={<>Campaign #{id} · {campaign.campaign_date ? `campaign date ${campaign.campaign_date}` : "cut-off: each invite's posting deadline"} · summary {campaign.summary_sent ? "sent" : "not sent yet"}</>}
-      actions={<Link className="btn" href={`/outbox?campaign=${id}`} transitionTypes={["screen"]}><Icon name="send" size={18} /> Outbox</Link>}
+      actions={<>
+        <Link className="btn" href={`/outbox?campaign=${id}`} transitionTypes={["screen"]}><Icon name="send" size={18} /> Outbox</Link>
+        <ArchiveButton campaignId={id} archived={!!campaign.archived_at} />
+      </>}
     >
+      {campaign.archived_at && (
+        <div className="alert warn" style={{ marginBottom: 16 }}>
+          <strong>Archived {new Date(campaign.archived_at as string).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" })}.</strong>{" "}
+          This campaign is stopped: no emails, reminders, reply handling or summary, and it is hidden from the other tabs.
+          Restore it to continue where it left off.
+        </div>
+      )}
       <div className="card shine profile">
         <div>
           <h2>Where every invitation stands</h2>
@@ -99,9 +109,9 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
                 </span>
                 <span className="num">{i.status === "CONFIRMED" && i.fee !== null ? money(i.fee) : <span className="muted">-</span>}</span>
                 <span className="end">
-                  {i.status === "CONFIRMED" && !i.copyOf && <MarkDeclined campaignId={id} inviteId={i.inviteId} />}
+                  {i.status === "CONFIRMED" && !i.copyOf && !campaign.archived_at && <MarkDeclined campaignId={id} inviteId={i.inviteId} />}
                 </span>
-                {i.status === "ESCALATED" && !i.copyOf && (
+                {i.status === "ESCALATED" && !i.copyOf && !campaign.archived_at && (
                   <div id={`decide-${i.inviteId}`} className="anchor" style={{ gridColumn: "1 / -1" }}>
                     <EscalationDecision campaignId={id} inviteId={i.inviteId} request={r?.body} note={r?.note} />
                   </div>

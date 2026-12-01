@@ -29,8 +29,7 @@ export default async function Replies({ searchParams }: { searchParams: Promise<
   const tab = TABS.find((t) => t.key === list)!;
   const problem = await dbProblem();
   if (problem) return <Screen title="Replies"><DbProblem missing={problem} /></Screen>;
-  const [all, counts, campaigns] = await Promise.all([repliesList(list), replyCounts(), campaignsBrief()]);
-  const rows = current ? all.filter((r) => r.campaign_id === current) : all;
+  const [rows, counts, campaigns] = await Promise.all([repliesList(list, current), replyCounts(), campaignsBrief()]);
   const names = new Map(campaigns.map((c) => [c.id, c.name]));
   const q = (k: string) => `/replies?list=${k}${current ? `&campaign=${current}` : ""}`;
   let n = 0;

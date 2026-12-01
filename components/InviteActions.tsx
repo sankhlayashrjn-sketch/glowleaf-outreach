@@ -41,6 +41,29 @@ export function EscalationDecision({ campaignId, inviteId, request, note }: {
   );
 }
 
+/** Archive (stop + hide) or restore a campaign. Two clicks for archive, so it isn't done by accident. */
+export function ArchiveButton({ campaignId, archived }: { campaignId: number; archived: boolean }) {
+  const { busy, error, run } = useAction();
+  const [sure, setSure] = useState(false);
+  const url = `/api/campaigns/${campaignId}/archive`;
+  if (archived)
+    return <button className="btn primary" disabled={busy} onClick={() => run(() => call(url, { archived: false }))}>Restore campaign</button>;
+  return (
+    <>
+      {sure ? (
+        <span className="row-actions" style={{ marginTop: 0 }}>
+          <span className="muted" style={{ fontSize: 13, maxWidth: 260 }}>Stops all emails, reminders and replies for this campaign and hides it.</span>
+          <button className="btn danger" disabled={busy} onClick={() => run(() => call(url, { archived: true }))}>Yes, archive</button>
+          <button className="btn ghost" onClick={() => setSure(false)}>Cancel</button>
+        </span>
+      ) : (
+        <button className="btn" onClick={() => setSure(true)}>Archive</button>
+      )}
+      {error && <span className="muted" role="alert">{error}</span>}
+    </>
+  );
+}
+
 /** Manager status change: CONFIRMED → DECLINED (creator backed out). Two clicks, so it isn't done by accident. */
 export function MarkDeclined({ campaignId, inviteId }: { campaignId: number; inviteId: string }) {
   const { busy, error, run } = useAction();

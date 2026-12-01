@@ -224,11 +224,14 @@ export async function processReply(
 
   // Which campaign? An explicit one, else the latest that has any of these invite IDs.
   let campaignId = o.campaignId ?? null;
-  if (campaignId === null) {
-    const r = await db`SELECT campaign_id FROM invites WHERE invite_id = ANY(${o.inviteIds}) ORDER BY campaign_id DESC LIMIT 1`;
+  if (campaignId === null) { // latest campaign with these IDs, ignoring archived (stopped) ones
+    const r = await db`SELECT i.campaign_id FROM invites i JOIN campaigns c ON c.id = i.campaign_id
+      WHERE i.invite_id = ANY(${o.inviteIds}) AND c.archived_at IS NULL ORDER BY i.campaign_id DESC LIMIT 1`;
     campaignId = (r[0]?.campaign_id as number) ?? null;
   }
   if (campaignId === null) return { ok: false, error: `Unknown invite ID: ${o.inviteIds.join(", ")}` };
+  if ((await db`SELECT 1 FROM campaigns WHERE id = ${campaignId} AND archived_at IS NOT NULL`).length)
+    return { ok: false, error: `Campaign ${campaignId} is archived, so its replies are not handled. Restore it to continue.` };
 
   const text = stripQuoted(o.text);
   const all = await loadInvites(campaignId);
@@ -340,7 +343,7 @@ export async function advanceOverdue(deps: Deps, onlyCampaignId?: number): Promi
 
   // Campaigns that may need work: summary not sent, and either something is due or nothing is open.
   const cands = await db`
-    SELECT c.id FROM campaigns c WHERE NOT c.summary_sent
+    SELECT c.id FROM campaigns c WHERE NOT c.summary_sent AND c.archived_at IS NULL
       AND (${onlyCampaignId ?? null}::int IS NULL OR c.id = ${onlyCampaignId ?? null})
       AND (EXISTS (SELECT 1 FROM invites i WHERE i.campaign_id = c.id AND i.status = 'OPEN' AND i.copy_of IS NULL
                      AND i.waiting_since IS NOT NULL AND i.waiting_since <= ${dueBefore})
@@ -418,7 +421,8 @@ export async function pollGmail(deps: Deps): Promise<number> {
   if (!(await gmailStatus()).connected) return 0;
   if (!(await claimPoll())) return 0;
   const db = sql();
-  const rows = await db`SELECT gmail_thread_id AS t, invite_id, id FROM emails WHERE gmail_thread_id IS NOT NULL ORDER BY id`;
+  const rows = await db`SELECT e.gmail_thread_id AS t, e.invite_id, e.id FROM emails e JOIN campaigns c ON c.id = e.campaign_id
+    WHERE e.gmail_thread_id IS NOT NULL AND c.archived_at IS NULL ORDER BY e.id`;
   const byThread = new Map<string, string[][]>(); // thread → invite lists of the emails we sent in it
   for (const r of rows) {
     const k = r.t as string;

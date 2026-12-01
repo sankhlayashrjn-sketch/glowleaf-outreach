@@ -39,8 +39,7 @@ describe.skipIf(!process.env.DATABASE_URL)("creator questions end to end", () =>
     const db = sql();
     for (const t of ["emails", "replies", "invites", "creators"]) await db.query(`DELETE FROM ${t} WHERE campaign_id = $1`, [cid]);
     await db`DELETE FROM campaigns WHERE id = ${cid}`;
-    const m = (await db`SELECT COALESCE(MAX(id), 1)::int AS m FROM campaigns`)[0].m;
-    await db`SELECT setval('campaigns_id_seq', ${m})`;
+    await db`SELECT setval('campaigns_id_seq', (SELECT COALESCE(MAX(id), 0) + 1 FROM campaigns), false)`; // keep numbering tidy
   }, 60000);
 
   it("campaign question → answer email; status and reminder clock unchanged", async () => {
