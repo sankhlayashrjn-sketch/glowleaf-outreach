@@ -7,6 +7,7 @@ import { campaignView, dbProblem } from "@/lib/queries";
 import { stageOf, type Stage } from "@/lib/stage";
 import { escalationLines } from "@/lib/drafter";
 import { getWaits } from "@/lib/store";
+import { maxOf } from "@/lib/engine";
 
 /** The stage line under a status chip, with a link to the next step. */
 function StageLine({ s }: { s: Stage }) {
@@ -116,7 +117,7 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
                   <div id={`decide-${i.inviteId}`} className="anchor" style={{ gridColumn: "1 / -1" }}>
                     <EscalationDecision campaignId={id} inviteId={i.inviteId} request={r?.body} note={r?.note}
                       outcome={c ? escalationLines({ requestedFee: i.requestedFee, requestedPostDate: i.requestedPostDate, postDeadline: i.postDeadline,
-                        currentOffer: i.currentOffer, standard: c.standard, max: c.max }) : undefined} />
+                        currentOffer: i.currentOffer, standard: c.standard, max: maxOf(i, c) }) : undefined} />
                   </div>
                 )}
               </div>

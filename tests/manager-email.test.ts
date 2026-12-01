@@ -23,10 +23,13 @@ describe("dates in emails", () => {
 describe("reading the manager's email reply", () => {
   it("accepts valid JSON and rejects anything else", () => {
     expect(parseManagerReading('{"decision":"approve","post_date":"2026-12-25","message_to_creator":"","note":"ok"}'))
-      .toEqual({ decision: "approve", postDate: "2026-12-25", message: "", note: "ok" });
+      .toEqual({ decision: "approve", postDate: "2026-12-25", maxFee: null, message: "", note: "ok" });
     expect(parseManagerReading('{"decision":"yes please"}')).toBeNull();
     expect(parseManagerReading("not json")).toBeNull();
     expect(parseManagerReading('{"decision":"approve","post_date":"25/12"}')?.postDate).toBeNull();
+    expect(parseManagerReading('{"decision":"approve","max_fee":12000}')?.maxFee).toBe(12000);
+    expect(parseManagerReading('{"decision":"approve","max_fee":-5}')?.maxFee).toBeNull();
+    expect(parseManagerReading('{"decision":"approve","max_fee":"lots"}')?.maxFee).toBeNull();
     // "own" without a message cannot be sent: treated as unclear
     expect(parseManagerReading('{"decision":"own","message_to_creator":""}')?.decision).toBe("unclear");
   });
@@ -35,6 +38,10 @@ describe("reading the manager's email reply", () => {
     expect(keywordReading("The posting deadline can be extended.").decision).toBe("approve");
     expect(keywordReading("No, we can't extend it.").decision).toBe("refuse");
     expect(keywordReading("Let me think about it and come back").decision).toBe("unclear");
+    // an amount can't be read safely without Agent R: ask, never silently ignore it
+    expect(keywordReading("Go ahead, but hard cut off of 12,000").decision).toBe("unclear");
+    expect(keywordReading("Approved, max 12k").decision).toBe("unclear");
+    expect(keywordReading("Approved till 30th December 2026.").decision).toBe("approve");
   });
   it("the sender's address is taken from the From header", () => {
     const m = parseGmailMessage({ id: "1", threadId: "t", payload: { headers: [{ name: "From", value: "Yash S <Manager@Glowleaf.co>" }, { name: "Subject", value: "Re: ESCALATION [INV-001]" }] } });

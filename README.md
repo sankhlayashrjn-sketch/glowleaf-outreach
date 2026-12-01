@@ -64,7 +64,9 @@ under the same rules.
 **Deciding by email.** The manager can also just reply to the `ESCALATION [INV-xxx]` email ("Approved", "No",
 "The posting deadline can be extended", "the 23rd is fine", or conditions to pass on). Agent R reads the reply and the same
 decision path as the buttons drafts and sends the creator's email, with every fee rule and draft check. Only replies from
-that invite's manager email are acted on, each once. If the reply is unclear or fails a check, nothing goes to the creator
+that invite's manager email are acted on, each once. The reply can also set a **hard fee limit** ("maintain a hard cut off of 12,000"):
+it applies to that invite, can only lower what we offer (never above the creator's max; a higher number is refused), and the
+creator is then offered the limit as our maximum budget, never the higher fee they asked for. If the reply is unclear or fails a check, nothing goes to the creator
 and the manager is told why in the same thread. Replies → **Manager decisions** shows each one and what happened. The manager can also change **CONFIRMED → DECLINED** (creator backed out).
 
 Replies after the cut-off (campaign date, else each invite's posting deadline) go to **Late replies**. Replies to an

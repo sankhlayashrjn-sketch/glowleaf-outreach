@@ -37,6 +37,7 @@ export type Inv = {
   approvedNote: string | null; // extra request the manager approved; counts as covered by the brief from then on
   questionsAnswered: number;   // replies already sent to creator questions
   requestedFee: number | null;       // escalation: the fee the creator asked for, if any
+  feeCap: number | null;             // the manager's hard cap for this invite (never above the creator's max)
   requestedPostDate: string | null;  // escalation: the posting date the creator asked for, if any
 };
 export type Cre = { creatorId: string; name: string; email: string; standard: number; max: number; optedOut: boolean };
@@ -55,6 +56,7 @@ const toInv = (r: Row, standard: number): Inv => ({
   approvedNote: (r.approved_note as string) ?? null,
   questionsAnswered: Number(r.questions_answered ?? 0),
   requestedFee: num(r.requested_fee),
+  feeCap: num(r.fee_cap),
   requestedPostDate: (r.requested_post_date as string | null) ?? null,
 });
 
@@ -78,13 +80,16 @@ export async function saveInvite(i: Inv): Promise<void> {
   await db`UPDATE invites SET status = ${i.status}, fee = ${i.fee}, current_offer = ${i.currentOffer},
     counter_sent = ${i.counterSent}, clarify_sent = ${i.clarifySent}, reminder_sent = ${i.reminderSent},
     waiting_kind = ${i.waitingKind}, waiting_since = ${i.waitingSince}, approved_note = ${i.approvedNote}, questions_answered = ${i.questionsAnswered},
-    requested_fee = ${i.requestedFee}, requested_post_date = ${i.requestedPostDate} WHERE campaign_id = ${i.campaignId} AND invite_id = ${i.inviteId}`;
+    requested_fee = ${i.requestedFee}, fee_cap = ${i.feeCap}, requested_post_date = ${i.requestedPostDate} WHERE campaign_id = ${i.campaignId} AND invite_id = ${i.inviteId}`;
   // true duplicates copy the first invite's result
   await db`UPDATE invites SET status = ${i.status}, fee = ${i.fee} WHERE campaign_id = ${i.campaignId} AND copy_of = ${i.inviteId}`;
 }
 
+/** The most this invite can be offered: the creator's max, or the manager's lower hard cap if they set one. */
+export const maxOf = (i: { feeCap: number | null }, c: { max: number }) => (i.feeCap !== null ? Math.min(c.max, i.feeCap) : c.max);
+
 export const toState = (i: Inv, c: Cre): InviteState => ({
-  status: i.status, standard: c.standard, max: c.max, currentOffer: i.currentOffer, counterSent: i.counterSent,
+  status: i.status, standard: c.standard, max: maxOf(i, c), currentOffer: i.currentOffer, counterSent: i.counterSent,
   clarifySent: i.clarifySent, reminderSent: i.reminderSent, waitingKind: i.waitingKind, waitingSince: i.waitingSince,
   questionsAnswered: i.questionsAnswered,
 });
@@ -101,7 +106,7 @@ const isManagerKind = (k: DraftKind) => k === "escalation" || k === "summary" ||
 export type Item = { inv: Inv; fee: number | null };
 export const facts = (it: Item, c: Cre): InviteFacts => ({
   inviteId: it.inv.inviteId, campaign: it.inv.campaignName, deliverables: it.inv.deliverables,
-  postDeadline: it.inv.postDeadline, max: c.max, fee: it.fee,
+  postDeadline: it.inv.postDeadline, max: maxOf(it.inv, c), fee: it.fee,
 });
 
 export type Prepared = {
@@ -320,7 +325,7 @@ export async function processReply(
   for (const { inv, c, d } of decided) {
     if (!d.escalate) continue;
     const ask = { requestedFee: inv.requestedFee, requestedPostDate: inv.requestedPostDate, postDeadline: inv.postDeadline,
-      currentOffer: inv.currentOffer, standard: c.standard, max: c.max };
+      currentOffer: inv.currentOffer, standard: c.standard, max: maxOf(inv, c) };
     const p = await prepare(deps, "escalation", c, [{ inv, fee: inv.currentOffer }], inv.managerEmail, { creatorRequest: text, ask });
     if (p) await dispatch(deps, p).catch(() => {});
   }

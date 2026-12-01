@@ -1,6 +1,6 @@
 // What the manager does in the app (PROMPT.md 5.1, 5.2, 7.3, 9 and guardrails 8-14, 18-25).
 import { draftEmail, type DraftInput } from "./drafter";
-import { afterManualSend, dispatch, lessonsFor, loadCreators, loadInvites, prepare, saveInvite, type Deps } from "./engine";
+import { afterManualSend, dispatch, lessonsFor, loadCreators, loadInvites, maxOf, prepare, saveInvite, type Deps } from "./engine";
 import { sendReviewed } from "./outbox";
 import { decisionTerms } from "./rules";
 export { decisionTerms }; // kept here too for existing imports
@@ -17,7 +17,7 @@ export type Decision = "approve" | "refuse" | "own";
  * code checks it, and the invite continues under the same fee rules (a deal still needs a clear yes to a fee).
  */
 export async function decideEscalation(
-  deps: Deps, o: { campaignId: number; inviteId: string; decision: Decision; text?: string; postDate?: string },
+  deps: Deps, o: { campaignId: number; inviteId: string; decision: Decision; text?: string; postDate?: string; feeCap?: number },
 ): Promise<Result> {
   await ensureSchema();
   if ((await sql()`SELECT 1 FROM campaigns WHERE id = ${o.campaignId} AND archived_at IS NOT NULL`).length)
@@ -36,8 +36,16 @@ export async function decideEscalation(
   // asked for, it is our firm date: the email must say so, and the creator still has to agree (no instant confirm).
   const firmDate = o.decision === "approve" && !!o.postDate && o.postDate !== inv.requestedPostDate;
   // Work out the real outcome from what the creator asked (saved at escalation), within the fee rules.
-  const decided = decisionTerms(firmDate ? { ...inv, requestedPostDate: o.postDate! } : inv, c.max, o.decision);
-  const t = firmDate ? { ...decided, confirmNow: false } : decided;
+  // A hard cap from the manager can only LOWER what we may offer, never raise it above the creator's max.
+  if (o.feeCap !== undefined) {
+    if (!(o.feeCap > 0) || o.feeCap > c.max) return { ok: false, error: `A fee limit of ₹${o.feeCap.toLocaleString("en-IN")} is above the approved maximum of ₹${c.max.toLocaleString("en-IN")}. Fees can't go above the approved maximum.`, status: 422 };
+    inv.feeCap = inv.feeCap === null ? o.feeCap : Math.min(inv.feeCap, o.feeCap);
+  }
+  const maxNow = maxOf(inv, c);
+  const decided = decisionTerms(firmDate ? { ...inv, requestedPostDate: o.postDate! } : inv, maxNow, o.decision);
+  // If the offer on the table is already above the cap (and no fee was asked), bring it down to the cap.
+  const overCap = decided.fee > maxNow;
+  const t = { ...decided, ...(overCap ? { fee: maxNow, feeIsMax: true, confirmNow: false } : {}), ...(firmDate ? { confirmNow: false } : {}) };
   const terms = { ...inv, postDeadline: t.postDeadline }; // the email states the approved posting date
 
   // Draft first: if the manager's own words fail the checks, nothing changes.

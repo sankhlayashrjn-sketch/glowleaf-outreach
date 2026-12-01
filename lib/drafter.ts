@@ -134,7 +134,7 @@ function factsFor(i: DraftInput): string {
       parts.push(section("What each decision sends:", [[`• Approve: ${e.approve}`, `• Refuse: ${e.refuse}`,
         "• Your own reply: your words, with the current terms."].join("\n")]),
         "Nothing has been sent to the creator yet; they hear back once you decide.",
-        "How to decide: reply to this email with Approve or Refuse, or tell us what to say to the creator (for example a different posting date). You can also use the buttons on the campaign page in the app.");
+        "How to decide: reply to this email with Approve or Refuse, or tell us what to say to the creator (for example a different posting date, or a hard limit on the fee). You can also use the buttons on the campaign page in the app.");
     }
     return parts.join("\n\n");
   }

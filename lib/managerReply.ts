@@ -10,7 +10,7 @@ import { stripQuoted } from "./reader";
 import { sql } from "./schema";
 
 export type ManagerDecision = "approve" | "refuse" | "own" | "unclear";
-export type ManagerReading = { decision: ManagerDecision; postDate: string | null; message: string; note: string };
+export type ManagerReading = { decision: ManagerDecision; postDate: string | null; maxFee: number | null; message: string; note: string };
 
 export type ManagerContext = {
   creatorName: string; inviteId: string; asked: string[]; approve: string; refuse: string; postDeadline: string; today: string;
@@ -31,21 +31,25 @@ export function parseManagerReading(raw: unknown): ManagerReading | null {
   const decision = (["approve", "refuse", "own", "unclear"] as const).find((d) => d === r.decision);
   if (!decision) return null;
   const postDate = typeof r.post_date === "string" && ISO.test(r.post_date) && !Number.isNaN(Date.parse(r.post_date)) ? r.post_date : null;
+  const maxFee = typeof r.max_fee === "number" && Number.isFinite(r.max_fee) && r.max_fee > 0 ? Math.round(r.max_fee) : null;
   const message = typeof r.message_to_creator === "string" ? r.message_to_creator.trim().slice(0, 800) : "";
   const note = typeof r.note === "string" ? r.note.trim().slice(0, 300) : "";
-  if (decision === "own" && !message) return { decision: "unclear", postDate: null, message: "", note };
-  return { decision, postDate, message, note };
+  if (decision === "own" && !message) return { decision: "unclear", postDate: null, maxFee: null, message: "", note };
+  return { decision, postDate, maxFee, message, note };
 }
 
 /** Plain fallback when Gemini is not available: only a short, clear yes or no is acted on. */
 export function keywordReading(text: string): ManagerReading {
   const t = text.trim().toLowerCase();
   const short = t.length <= 200;
+  // Agent R is down: a reply that mentions an amount (a fee cap) can't be read safely, so ask rather than ignore it.
+  if (/(₹|\brs\.?\s*\d|\binr\b|\d{1,3}(,\d{3})+|(?<!\d)(?!20\d\d\b)\d{4,}|\d\s*k\b)/.test(t))
+    return { decision: "unclear", postDate: null, maxFee: null, message: "", note: "The reply mentions an amount and Agent R is unavailable to read it." };
   if (short && /\b(refuse[sd]?|reject(ed)?|decline[sd]?|not approved|don'?t approve|do not approve|cannot|can'?t|no)\b/.test(t))
-    return { decision: "refuse", postDate: null, message: "", note: "Read as Refuse (simple reading, Agent R unavailable)." };
+    return { decision: "refuse", postDate: null, maxFee: null, message: "", note: "Read as Refuse (simple reading, Agent R unavailable)." };
   if (short && /\b(approved?|yes|ok(ay)?|go ahead|agreed?|fine|can be extended|sounds good)\b/.test(t))
-    return { decision: "approve", postDate: null, message: "", note: "Read as Approve (simple reading, Agent R unavailable)." };
-  return { decision: "unclear", postDate: null, message: "", note: "Could not tell what was decided." };
+    return { decision: "approve", postDate: null, maxFee: null, message: "", note: "Read as Approve (simple reading, Agent R unavailable)." };
+  return { decision: "unclear", postDate: null, maxFee: null, message: "", note: "Could not tell what was decided." };
 }
 
 /** Tells the manager, in the escalation thread, why their reply was not acted on. */
@@ -97,7 +101,7 @@ export async function handleManagerReply(
       reading = parseManagerReading(await deps.managerReader.read(text, {
         creatorName: c.name, inviteId: o.inviteId, asked: lines.asked, approve: lines.approve, refuse: lines.refuse,
         postDeadline: inv.postDeadline, today: deps.now().toISOString().slice(0, 10),
-      })) ?? { decision: "unclear", postDate: null, message: "", note: "Agent R's reading was not usable." };
+      })) ?? { decision: "unclear", postDate: null, maxFee: null, message: "", note: "Agent R's reading was not usable." };
     } catch { /* Gemini error: keep the simple reading */ }
   }
 
@@ -108,13 +112,15 @@ export async function handleManagerReply(
   const r = await decideEscalation(deps, {
     campaignId: o.campaignId, inviteId: o.inviteId, decision: reading.decision,
     text: reading.decision === "own" ? reading.message : undefined, postDate: reading.postDate ?? undefined,
+    feeCap: reading.maxFee ?? undefined,
   });
   if (!r.ok) {
     await askManagerAgain(deps, o.campaignId, o.inviteId, o.from, [`Your reply could not be sent to the creator: ${r.error}`]);
     return done(`Not sent: ${r.error}`);
   }
   const what = reading.decision === "approve" ? "Approved" : reading.decision === "refuse" ? "Refused" : "Own reply";
-  return done(`${what} by email; reply sent to the creator (${r.status}). ${reading.note}`.trim());
+  const cap = reading.maxFee ? ` Fee limit ₹${reading.maxFee.toLocaleString("en-IN")} applied.` : "";
+  return done(`${what} by email; reply sent to the creator (${r.status}).${cap} ${reading.note}`.trim());
 }
 
 /**

@@ -10,7 +10,9 @@ import { neonStore, setMode } from "@/lib/store";
 import { validateUpload } from "@/lib/validate";
 
 const classifier: Classifier = {
-  classify: async (text) => text === "later"
+  classify: async (text) => text === "later-and-fee"
+    ? { intent: "extra_terms", extra_terms: ["other"], fee: 13500, requested_post_date: "2027-07-10" }
+    : text === "yes" ? { intent: "accept" } : text === "later"
     ? { intent: "extra_terms", extra_terms: ["other"], requested_post_date: "2027-07-10" }
     : { intent: "unclear" },
 };
@@ -19,6 +21,8 @@ const managerReader: ManagerReader = {
     if (text.includes("can be extended")) return { decision: "approve", post_date: null, message_to_creator: "", note: "Approves the later date." };
     if (text.includes("30th instead")) return { decision: "approve", post_date: "2027-06-30", message_to_creator: "", note: "Approves 30 June." };
     if (text.includes("drafts first")) return { decision: "own", post_date: null, message_to_creator: "We can move the date, as long as we see a draft first.", note: "Own reply." };
+    if (text.includes("cut off of 12,000")) return { decision: "approve", post_date: "2027-06-30", max_fee: 12000, message_to_creator: "", note: "Approves 30 June with a 12,000 cap." };
+    if (text.includes("cap at 20,000")) return { decision: "approve", post_date: null, max_fee: 20000, message_to_creator: "", note: "Cap above max." };
     if (text.includes("boom")) throw new Error("Gemini down");
     return { decision: "unclear", post_date: null, message_to_creator: "", note: "Not clear." };
   },
@@ -92,6 +96,33 @@ describe.skipIf(!process.env.DATABASE_URL)("manager decides by replying to the e
     expect(body).toContain("it is a firm deadline");
     expect(body).not.toMatch(/date you asked for|aligned/i);
   }, 60000);
+
+  it("a hard fee limit from the manager is honoured: never offer the creator's higher fee", async () => {
+    await processReply(deps, { inviteIds: ["INV-007"], text: "later-and-fee", campaignId: cid }); // asks ₹13,500 (standard 11,000, max 14,000)
+    expect((await st("INV-007")).status).toBe("ESCALATED");
+    const note = await managerSays("INV-007", "Go ahead with 30th June, but maintain a hard cut off of 12,000 for this campaign.");
+    expect(note).toContain("Fee limit ₹12,000 applied");
+    const inv = await st("INV-007");
+    expect([inv.status, inv.currentOffer, inv.feeCap]).toEqual(["OPEN", 12000, 12000]);
+    const body = last().text;
+    expect(body).toContain("Our maximum budget: ₹12,000");
+    expect(body).not.toContain("13,500");
+    expect(body).not.toContain("14,000");
+    // the creator agrees: the deal is at ₹12,000, never the ₹13,500 they asked for
+    await processReply(deps, { inviteIds: ["INV-007"], text: "yes", campaignId: cid });
+    const done = await st("INV-007");
+    expect([done.status, done.fee]).toEqual(["CONFIRMED", 12000]);
+    expect(last().text).toContain("Agreed fee: ₹12,000");
+  }, 90000);
+
+  it("a limit above the approved maximum is refused: nothing sent to the creator, the manager is told", async () => {
+    await processReply(deps, { inviteIds: ["INV-010"], text: "later", campaignId: cid });
+    const note = await managerSays("INV-010", "ok, cap at 20,000");
+    expect(note).toContain("Not sent");
+    expect((await st("INV-010")).status).toBe("ESCALATED");
+    expect(last().subject).toBe("ESCALATION [INV-010]");
+    expect(last().text).toContain("above the approved maximum");
+  }, 90000);
 
   it("own words are passed on to the creator", async () => {
     await escalate("INV-008");
