@@ -21,7 +21,7 @@ describe("stage of an invite", () => {
   it("invite sent → waiting, with the reminder time", () => {
     const s = stageOf(open(), { id: 1, kind: "invite", state: "sent" }, 2, waits);
     expect(s.text).toBe("Invite (₹10,000) sent; waiting for the creator's reply (reminder at 01:00 pm)");
-    expect(s.link?.href).toBe("#simulate");
+    expect(s.link).toEqual({ href: "/outbox?campaign=2", label: "See what was sent" });
   });
   it("after the reminder → shows when it closes", () => {
     expect(stageOf(open({ reminderSent: true }), { id: 2, kind: "reminder", state: "sent" }, 2, waits).text)

@@ -17,9 +17,9 @@ Every email lands in the sandbox inbox with `Intended for: …` at the top.
    - INV-012 is a true duplicate of INV-001 (same campaign and deliverables), so it gets no email and copies INV-001's result.
    - Aman Verma is invited to two different campaigns, so there is one email `[INV-002][INV-013] …` listing both, each with its own fee.
 
-## 3. Simulate each outcome (3 min)
+## 3. Each outcome (3 min)
 
-Use the **Simulate a creator reply** panel at the bottom of the campaign page (or `POST /api/reply`). After each, show the status chip change.
+Reply as the creator: answer the invite email from the creator's inbox (Gmail connected), or send `POST /api/reply` with `{ "inviteId": "INV-001", "text": "..." }`. Within 20 seconds the open campaign page shows the new status, Agent R's reading of the reply, and the next step.
 
 | Invite | Type this | Result |
 |---|---|---|
@@ -37,13 +37,13 @@ Use the **Simulate a creator reply** panel at the bottom of the campaign page (o
 2. Inbox: the creator gets a holding reply; the manager gets `ESCALATION [INV-008]` with the request and current offer.
 3. INV-009: `Can you send free products and move the deadline by two weeks?` → also ESCALATED ("anything else the brief doesn't cover").
 4. On the campaign page the escalated row is amber and shows what the creator asked. Press **Approve request** → Agent R
-   drafts the reply and the invite is open again. Simulate `Yes, sounds good!` → CONFIRMED at the current offer.
+   drafts the reply and the invite is open again. Reply `Yes, sounds good!` → CONFIRMED at the current offer.
 5. On a confirmed invite press **Creator backed out** → DECLINED.
 
 ## 5. Review mode, edit + Remember this, redraft (2 min)
 
 1. **Settings** → switch to **Review**.
-2. Simulate INV-011: `Could you do 20k?` → nothing is sent; the counter waits in the **Review queue** (top-bar counter shows 1).
+2. Reply to INV-011: `Could you do 20k?` → nothing is sent; the counter waits in the **Review queue** (top-bar counter shows 1).
 3. **Redraft with notes:** `offer them ₹20,000 instead` → blocked: "the most this creator can be offered is ₹10,000".
 4. **Redraft with notes:** `warmer and shorter` → Agent R rewrites; the fee line is unchanged.
 5. Edit a sentence yourself, tick **Remember this**, press **Send**. The lesson appears under **Agent R lessons**:
@@ -52,7 +52,7 @@ Use the **Simulate a creator reply** panel at the bottom of the campaign page (o
 
 ## 6. Late reply and finished invites (0.5 min)
 
-1. Simulate INV-001 again: `Actually could it be 12k?` → goes to **Replies → Replies to review** with Agent R's
+1. Reply to INV-001 again: `Actually could it be 12k?` → goes to **Replies → Replies to review** with Agent R's
    one-line note. No email; status stays CONFIRMED.
 2. **Late replies** collects replies that arrive after the cut-off (campaign date, else posting deadline).
    Live demo: upload `valid.xlsx` with today as the campaign date, and replies from tomorrow go there.

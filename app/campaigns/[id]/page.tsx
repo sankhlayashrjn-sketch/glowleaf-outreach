@@ -2,7 +2,6 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { EscalationDecision, MarkDeclined } from "@/components/InviteActions";
 import { DbProblem, Screen } from "@/components/Screen";
-import { SimulateReply } from "@/components/SimulateReply";
 import { Icon } from "@/components/icons";
 import { campaignView, dbProblem } from "@/lib/queries";
 import { stageOf, type Stage } from "@/lib/stage";
@@ -111,10 +110,6 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
             );
           })}
         </div>
-      </section>
-
-      <section id="simulate" className="anchor" style={{ marginTop: 28 }}>
-        <SimulateReply campaignId={id} inviteIds={invites.filter((i) => !i.copyOf).map((i) => i.inviteId)} />
       </section>
     </Screen>
   );

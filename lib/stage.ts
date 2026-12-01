@@ -50,7 +50,7 @@ export function stageOf(
   const next = i.reminderSent
     ? `reminder sent; closes as no response at ${time(at(waits.noResponseAfterMin))}`
     : `reminder at ${time(at(waits.reminderAfterMin))}`;
-  return { text: `${sentWhat}; waiting for the creator's reply (${next})`, tone: "wait", link: { href: "#simulate", label: "Simulate a reply" } };
+  return { text: `${sentWhat}; waiting for the creator's reply (${next})`, tone: "wait", link: { href: outbox.href, label: "See what was sent" } };
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
