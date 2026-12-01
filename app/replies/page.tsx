@@ -9,6 +9,7 @@ const TABS = [
   { key: "all", label: "All replies", help: "Every reply received from creators, newest first, with what Agent R understood and what happened next." },
   { key: "review", label: "Replies to review", help: "Replies from creators whose invite is already finished. Nothing is sent automatically; the status only changes if you change it." },
   { key: "late", label: "Late replies", help: "Replies that arrived after the cut-off date, even mid-negotiation. Nothing is sent automatically." },
+  { key: "manager", label: "Manager decisions", help: "Your email replies to ESCALATION emails, and what Agent R did with each one." },
   { key: "unmatched", label: "Unmatched", help: "Emails without a known [invite ID] in the subject. They are kept here and never read by AI." },
 ];
 
@@ -18,6 +19,7 @@ const HANDLED: Record<string, { tone: string; label: string }> = {
   review: { tone: "pending_review", label: "Waiting for you: invite already finished" },
   late: { tone: "pending_review", label: "Late: after the cut-off" },
   unmatched: { tone: "NO_RESPONSE", label: "Unmatched" },
+  manager: { tone: "ESCALATED", label: "Manager's decision by email" },
 };
 const handled = (list: string, status: string | null) =>
   list === "processed" && status ? `${HANDLED.processed.label} · now ${STATUS[status] ?? status}` : HANDLED[list]?.label ?? list;

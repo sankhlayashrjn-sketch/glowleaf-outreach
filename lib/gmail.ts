@@ -162,7 +162,7 @@ async function lastMessageId(threadId: string): Promise<string | undefined> {
   return last?.payload?.headers?.find((h) => h.name.toLowerCase() === "message-id")?.value;
 }
 
-export async function sendViaGmail(m: SendMsg): Promise<{ ok: boolean; error?: string; threadId?: string }> {
+export async function sendViaGmail(m: SendMsg): Promise<{ ok: boolean; error?: string; threadId?: string; messageId?: string }> {
   try {
     const from = await getSetting("gmail_email");
     if (!from) return { ok: false, error: "Gmail is not connected." };
@@ -172,7 +172,7 @@ export async function sendViaGmail(m: SendMsg): Promise<{ ok: boolean; error?: s
     const r = await g<{ id: string; threadId: string }>("/messages/send", {
       method: "POST", body: JSON.stringify(inReplyTo ? { raw, threadId: m.threadId } : { raw }),
     });
-    return { ok: true, threadId: r.threadId };
+    return { ok: true, threadId: r.threadId, messageId: r.id };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Gmail send failed" };
   }
@@ -211,15 +211,17 @@ export function extractText(p: Part): string {
   return find(p, "text/html").replace(/<br\s*\/?>/gi, "\n").replace(/<\/p>/gi, "\n").replace(/<[^>]+>/g, "").trim();
 }
 
-export type InboxMessage = { id: string; threadId: string; subject: string; text: string; at: Date };
+export type InboxMessage = { id: string; threadId: string; subject: string; text: string; at: Date; from: string };
 
 /** A Gmail API message (format=full): headers and body live under `payload`. */
 export type GmailMessage = { id: string; threadId: string; internalDate?: string; payload?: Part };
 
 export function parseGmailMessage(m: GmailMessage): InboxMessage {
   const p = m.payload ?? {};
-  const subject = p.headers?.find((h) => h.name.toLowerCase() === "subject")?.value ?? "";
-  return { id: m.id, threadId: m.threadId, subject, text: extractText(p), at: new Date(Number(m.internalDate) || Date.now()) };
+  const header = (n: string) => p.headers?.find((h) => h.name.toLowerCase() === n)?.value ?? "";
+  const fromRaw = header("from");
+  const from = (/<([^>]+)>/.exec(fromRaw)?.[1] ?? fromRaw).trim().toLowerCase(); // "Name <a@b.co>" → "a@b.co"
+  return { id: m.id, threadId: m.threadId, subject: header("subject"), text: extractText(p), at: new Date(Number(m.internalDate) || Date.now()), from };
 }
 
 /** Recent inbox messages from other people (never our own sent mail), for the threads in `known`. */
@@ -232,6 +234,12 @@ export async function recentReplies(known: Set<string>, alreadySeen: (id: string
     out.push(parseGmailMessage(await g<GmailMessage>(`/messages/${m.id}?format=full`)));
   }
   return out;
+}
+
+/** Every message in one thread this app started (used for the manager's replies to an escalation). */
+export async function threadMessages(threadId: string): Promise<InboxMessage[]> {
+  const t = await g<{ messages?: GmailMessage[] }>(`/threads/${threadId}?format=full`);
+  return (t.messages ?? []).map(parseGmailMessage);
 }
 
 /** True at most once per `everyMs` across all requests (so many page loads don't hammer Gmail). */

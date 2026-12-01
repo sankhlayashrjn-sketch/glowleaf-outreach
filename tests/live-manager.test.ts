@@ -90,7 +90,7 @@ describe.skipIf(!process.env.DATABASE_URL)("live manager actions", () => {
     const s = await st("INV-008");
     expect(s).toMatchObject({ postDeadline: "2027-07-10", currentOffer: 13000, counterSent: true, waitingKind: "decision" });
     const body = (await mails("INV-008", "decision"))[0].body;
-    expect(body).toContain("Post by: 10 July 2027 (the later date you asked for)");
+    expect(body).toContain("Post by: 10th July 2027 (the later date you asked for)");
     expect(body).toContain("Our maximum budget: ₹13,000");
     expect(body).not.toContain("₹10,000");
   }, 120000);
@@ -102,7 +102,7 @@ describe.skipIf(!process.env.DATABASE_URL)("live manager actions", () => {
     expect(await st("INV-014")).toMatchObject({ status: "CONFIRMED", fee: 15000, postDeadline: "2027-07-10" });
     const body = (await mails("INV-014", "confirm"))[0].body;
     expect(body).toContain("Agreed fee: ₹15,000");
-    expect(body).toContain("Post by: 10 July 2027");
+    expect(body).toContain("Post by: 10th July 2027");
   }, 120000);
 
   it("refuse: the creator can still say yes at the offer", async () => {

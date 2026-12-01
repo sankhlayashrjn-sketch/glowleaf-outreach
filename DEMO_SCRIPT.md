@@ -40,7 +40,9 @@ Reply as the creator: answer the invite email from the creator's inbox (Gmail co
 3. INV-009: `Can you send free products and move the deadline by two weeks?` → also ESCALATED ("anything else the brief doesn't cover").
 4. On the campaign page the escalated row is amber and shows what the creator asked and what Approve / Refuse will send.
    Press **Approve request** → the reply states the approved terms (e.g. the later posting date) and the invite is open again. Reply `Yes, sounds good!` → CONFIRMED at the current offer.
-5. On a confirmed invite press **Creator backed out** → DECLINED.
+5. Or decide by email: reply `The posting deadline can be extended.` to the `ESCALATION [INV-009]` email. Within a minute
+   (on the next page load) the creator gets the reply with the new date, and Replies → **Manager decisions** shows it.
+6. On a confirmed invite press **Creator backed out** → DECLINED.
 
 ## 5. Review mode, edit + Remember this, redraft (2 min)
 

@@ -59,7 +59,13 @@ These parts are filled in by code; Agent R only writes the opening and closing.
 Fees never escalate: they follow the rules above. The escalation email and the campaign page show what the creator asked
 and exactly what **Approve request / Refuse request** will send; there is also **Write my own reply**. The reply states
 the approved terms (for example the later posting date, and a fee above max offered at max), and the invite continues
-under the same rules. The manager can also change **CONFIRMED → DECLINED** (creator backed out).
+under the same rules.
+
+**Deciding by email.** The manager can also just reply to the `ESCALATION [INV-xxx]` email ("Approved", "No",
+"The posting deadline can be extended", "the 23rd is fine", or conditions to pass on). Agent R reads the reply and the same
+decision path as the buttons drafts and sends the creator's email, with every fee rule and draft check. Only replies from
+that invite's manager email are acted on, each once. If the reply is unclear or fails a check, nothing goes to the creator
+and the manager is told why in the same thread. Replies → **Manager decisions** shows each one and what happened. The manager can also change **CONFIRMED → DECLINED** (creator backed out).
 
 Replies after the cut-off (campaign date, else each invite's posting deadline) go to **Late replies**. Replies to an
 invite that is already finished go to **Replies to review**. Neither gets an automatic reply or changes the status.
@@ -124,7 +130,7 @@ curl -X POST $BASE/api/tick
 **Invitations:** `invite_id | creator_id | campaign | deliverables | post_deadline | manager_email` (optional `product`)
 
 Sheet names and headers are matched case-insensitively and extra columns are ignored. `post_deadline` may be text
-(`YYYY-MM-DD` or `DD/MM/YYYY`) or an Excel date. `samples/` has a valid file (including a duplicate creator) and one file per
+(`YYYY-MM-DD` or `DD/MM/YYYY`) or an Excel date. Emails write dates as `12th December 2026`. `samples/` has a valid file (including a duplicate creator) and one file per
 error case. Regenerate them with `node scripts/make-samples.mjs`.
 
 ## Setup

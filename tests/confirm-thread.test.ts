@@ -13,8 +13,8 @@ describe("confirmation email", () => {
     const r = await draftEmail(confirm(), null);
     if (!r.ok) throw new Error();
     for (const s of ["WHAT WE HAVE AGREED", "Invite INV-001: Glow Serum Launch", "Deliverables: 1 Reel & 5 stories",
-      "Agreed fee: ₹14,000", "Post by: 20 December 2026", "PAYMENT", PAYMENT_TERMS, "NEXT STEPS",
-      "post it on or before 20 December 2026", "reply to this email with the post links and your invoice", "within 7 days of the content going live"])
+      "Agreed fee: ₹14,000", "Post by: 20th December 2026", "PAYMENT", PAYMENT_TERMS, "NEXT STEPS",
+      "post it on or before 20th December 2026", "reply to this email with the post links and your invoice", "within 7 days of the content going live"])
       expect(r.body).toContain(s);
   });
   it("says we accept the creator's proposal when the fee was theirs", async () => {
@@ -35,7 +35,7 @@ describe("confirmation email", () => {
     expect(r.body).not.toContain("15,000");
   });
   it("formats dates for people", () => {
-    expect(niceDate("2026-12-20")).toBe("20 December 2026");
+    expect(niceDate("2026-12-20")).toBe("20th December 2026");
     expect(niceDate("someday")).toBe("someday");
   });
 });
@@ -46,7 +46,7 @@ describe("asking above the approved max", () => {
   it("the counter states our maximum budget, the deliverables and the posting date", async () => {
     const r = await draftEmail(above("counter"), null);
     if (!r.ok) throw new Error();
-    for (const s of ["OUR MAXIMUM BUDGET", "Deliverables: 1 Reel & 5 stories", "Post by: 20 December 2026",
+    for (const s of ["OUR MAXIMUM BUDGET", "Deliverables: 1 Reel & 5 stories", "Post by: 20th December 2026",
       "Our maximum budget: ₹12,000", "This is the highest fee we can offer", "would love to have you", "looking forward to working with you"])
       expect(r.body).toContain(s);
   });

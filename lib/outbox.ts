@@ -10,6 +10,7 @@ export type EmailRow = {
   state: EmailState; sendResult: string | null; sentAt: Date | null;
   draftInput?: unknown; // the DraftInput this email was built from, so it can be redrafted
   threadId?: string | null; // Gmail thread, so replies in it can be matched
+  messageId?: string | null; // Gmail message id, so our own emails are never read as replies
 };
 export type NewEmail = Omit<EmailRow, "id" | "state" | "sendResult" | "sentAt" | "actualTo" | "mode">;
 
@@ -30,7 +31,7 @@ export interface Store {
 
 export type SendMsg = { from: string; to: string; subject: string; text: string; replyTo: string; threadId?: string };
 export interface Sender {
-  send(m: SendMsg): Promise<{ ok: boolean; error?: string; threadId?: string }>;
+  send(m: SendMsg): Promise<{ ok: boolean; error?: string; threadId?: string; messageId?: string }>;
 }
 
 export function resendSender(): Sender {
@@ -76,7 +77,7 @@ async function transmit(store: Store, sender: Sender, env: Env, row: EmailRow, a
     const r = await sender.send({ from: env.from, to, subject: row.subject, text, replyTo: env.replyTo ?? "", threadId });
     if (!r.ok) return await fail(r.error ?? "send failed");
     const sentAt = new Date();
-    await store.updateEmail(row.id, { state: "sent", sendResult: "sent", sentAt, actualTo: to, threadId: r.threadId ?? null });
+    await store.updateEmail(row.id, { state: "sent", sendResult: "sent", sentAt, actualTo: to, threadId: r.threadId ?? null, messageId: r.messageId ?? null });
     await store.audit(actor, "sent", row.inviteId, row.subject);
     return { id: row.id, state: "sent", sentAt };
   } catch (e) {

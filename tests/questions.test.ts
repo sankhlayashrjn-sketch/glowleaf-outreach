@@ -40,7 +40,7 @@ describe("the reply emails", () => {
   it("out of scope: says so, and gives only the uploaded campaign details", async () => {
     const r = await draftEmail(input("off_topic"), null);
     if (!r.ok) throw new Error();
-    for (const s of ["outside the scope of this conversation", "THE COLLABORATION", "Deliverables: 1 Reel & 5 stories", "Fee: ₹10,000", "Post by: 20 December 2026"])
+    for (const s of ["outside the scope of this conversation", "THE COLLABORATION", "Deliverables: 1 Reel & 5 stories", "Fee: ₹10,000", "Post by: 20th December 2026"])
       expect(r.body).toContain(s);
     expect(r.subject).toBe("[INV-001] Glowleaf collaboration");
   });

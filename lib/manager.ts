@@ -17,7 +17,7 @@ export type Decision = "approve" | "refuse" | "own";
  * code checks it, and the invite continues under the same fee rules (a deal still needs a clear yes to a fee).
  */
 export async function decideEscalation(
-  deps: Deps, o: { campaignId: number; inviteId: string; decision: Decision; text?: string },
+  deps: Deps, o: { campaignId: number; inviteId: string; decision: Decision; text?: string; postDate?: string },
 ): Promise<Result> {
   await ensureSchema();
   if ((await sql()`SELECT 1 FROM campaigns WHERE id = ${o.campaignId} AND archived_at IS NOT NULL`).length)
@@ -32,6 +32,8 @@ export async function decideEscalation(
     AND list = 'processed' ORDER BY id DESC LIMIT 1`;
   const request = (last[0]?.body as string | undefined)?.slice(0, 300) ?? "the creator's request";
 
+  // The manager may approve a specific posting date (from their email reply); it replaces the date the creator asked for.
+  if (o.decision === "approve" && o.postDate) inv.requestedPostDate = o.postDate;
   // Work out the real outcome from what the creator asked (saved at escalation), within the fee rules.
   const t = decisionTerms(inv, c.max, o.decision);
   const terms = { ...inv, postDeadline: t.postDeadline }; // the email states the approved posting date

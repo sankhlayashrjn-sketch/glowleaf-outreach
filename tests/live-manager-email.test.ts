@@ -1,0 +1,112 @@
+// The manager decides an escalation by replying to the email (TEST_DATABASE_URL only; fake sender, nothing is sent).
+import { readFileSync } from "node:fs";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createCampaign } from "@/lib/campaigns";
+import { loadInvites, processReply, startOutreach, type Deps } from "@/lib/engine";
+import { handleManagerReply, type ManagerReader } from "@/lib/managerReply";
+import type { Classifier } from "@/lib/reader";
+import { sql } from "@/lib/schema";
+import { neonStore, setMode } from "@/lib/store";
+import { validateUpload } from "@/lib/validate";
+
+const classifier: Classifier = {
+  classify: async (text) => text === "later"
+    ? { intent: "extra_terms", extra_terms: ["other"], requested_post_date: "2027-07-10" }
+    : { intent: "unclear" },
+};
+const managerReader: ManagerReader = {
+  read: async (text) => {
+    if (text.includes("can be extended")) return { decision: "approve", post_date: null, message_to_creator: "", note: "Approves the later date." };
+    if (text.includes("30th instead")) return { decision: "approve", post_date: "2027-06-30", message_to_creator: "", note: "Approves 30 June." };
+    if (text.includes("drafts first")) return { decision: "own", post_date: null, message_to_creator: "We can move the date, as long as we see a draft first.", note: "Own reply." };
+    if (text.includes("boom")) throw new Error("Gemini down");
+    return { decision: "unclear", post_date: null, message_to_creator: "", note: "Not clear." };
+  },
+};
+const sent: { to: string; subject: string; text: string }[] = [];
+const deps: Deps = {
+  store: neonStore, sender: { send: async (m) => { sent.push(m); return { ok: true }; } },
+  env: { from: "a@resend.dev", replyTo: "r@in.test", redirectTo: "me@sandbox.test" },
+  classifier, writer: null, now: () => new Date(), pauseMs: 0,
+  waits: async () => ({ reminderAfterMin: 1000, noResponseAfterMin: 2000 }), managerReader,
+};
+let cid = 0;
+let manager = "";
+let n = 0;
+const st = async (id: string) => (await loadInvites(cid)).find((i) => i.inviteId === id)!;
+const escalate = async (id: string) => {
+  await processReply(deps, { inviteIds: [id], text: "later", campaignId: cid });
+  expect((await st(id)).status).toBe("ESCALATED");
+};
+const managerSays = (id: string, text: string, from = manager) =>
+  handleManagerReply(deps, { campaignId: cid, inviteId: id, from, text, at: new Date(), key: `test-mgr-${cid}-${++n}` });
+const last = () => sent[sent.length - 1];
+
+describe.skipIf(!process.env.DATABASE_URL)("manager decides by replying to the escalation email", () => {
+  beforeAll(async () => {
+    await setMode("auto");
+    const r = validateUpload(new Uint8Array(readFileSync("samples/valid.xlsx")));
+    if (!r.ok) throw new Error();
+    cid = await createCampaign(r, null);
+    await startOutreach(deps, cid);
+    manager = (await st("INV-005")).managerEmail.toLowerCase();
+  }, 120000);
+
+  afterAll(async () => {
+    const db = sql();
+    for (const t of ["emails", "replies", "invites", "creators"]) await db.query(`DELETE FROM ${t} WHERE campaign_id = $1`, [cid]);
+    await db`DELETE FROM campaigns WHERE id = ${cid}`;
+    await db`SELECT setval('campaigns_id_seq', (SELECT COALESCE(MAX(id), 0) + 1 FROM campaigns), false)`;
+  }, 60000);
+
+  it("a reply from anyone else is ignored", async () => {
+    await escalate("INV-005");
+    const note = await managerSays("INV-005", "The posting deadline can be extended.", "creator@else.co");
+    expect(note).toContain("not by this invite's manager");
+    expect((await st("INV-005")).status).toBe("ESCALATED");
+  }, 60000);
+
+  it("'The posting deadline can be extended.' approves: the creator gets the later date", async () => {
+    const note = await managerSays("INV-005", "The posting deadline can be extended.");
+    expect(note).toContain("Approved by email");
+    const inv = await st("INV-005");
+    expect([inv.status, inv.postDeadline]).toEqual(["OPEN", "2027-07-10"]);
+    expect(last().text).toContain("Post by: 10th July 2027 (the later date you asked for)");
+  }, 60000);
+
+  it("the same email is never acted on twice", async () => {
+    const before = sent.length;
+    const r = await handleManagerReply(deps, { campaignId: cid, inviteId: "INV-005", from: manager, text: "x", at: new Date(), key: `test-mgr-${cid}-${n}` });
+    expect(r).toBe("already handled");
+    expect(sent.length).toBe(before);
+  }, 60000);
+
+  it("the manager can approve a different date", async () => {
+    await escalate("INV-006");
+    await managerSays("INV-006", "We can do the 30th instead.");
+    expect((await st("INV-006")).postDeadline).toBe("2027-06-30");
+    expect(last().text).toContain("Post by: 30th June 2027");
+  }, 60000);
+
+  it("own words are passed on to the creator", async () => {
+    await escalate("INV-008");
+    await managerSays("INV-008", "OK but we need drafts first");
+    expect((await st("INV-008")).status).toBe("OPEN");
+    expect(last().text).toContain("as long as we see a draft first");
+  }, 60000);
+
+  it("unclear: nothing goes to the creator; the manager is asked again in the same thread", async () => {
+    await escalate("INV-009");
+    await managerSays("INV-009", "hmm let me think");
+    expect((await st("INV-009")).status).toBe("ESCALATED");
+    expect(last().subject).toBe("ESCALATION [INV-009]");
+    expect(last().text).toContain(`Intended for: ${manager}`);
+    expect(last().text).toContain("nothing has been sent to the creator");
+  }, 60000);
+
+  it("if Agent R is down, a short clear 'No.' still refuses", async () => {
+    await managerSays("INV-009", "No. boom");
+    expect((await st("INV-009")).status).toBe("OPEN");
+    expect(last().subject).toContain("Glowleaf collaboration");
+  }, 60000);
+});

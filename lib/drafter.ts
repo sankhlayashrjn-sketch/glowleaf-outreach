@@ -6,7 +6,8 @@ import { decisionTerms, type EmailKind } from "./rules";
 
 // decision: reply to the creator after the manager decides on an escalation (PROMPT.md 5.1)
 // progress: 2-hour progress summary to the manager (its own subject; the final summary is still sent once)
-export type DraftKind = EmailKind | "decision" | "escalation" | "summary" | "roster_error" | "progress";
+// escalation_help: tells the manager, in the escalation thread, why their email reply was not acted on
+export type DraftKind = EmailKind | "decision" | "escalation" | "escalation_help" | "summary" | "roster_error" | "progress";
 
 export type InviteFacts = {
   inviteId: string;
@@ -51,13 +52,13 @@ export type DraftResult = ({ ok: true } & Draft) | { ok: false; reason: string }
 
 const money = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 const FEE_KINDS: DraftKind[] = ["invite", "counter", "confirm", "reminder", "decision", "answer", "off_topic"];
-const isManager = (k: DraftKind) => k === "escalation" || k === "summary" || k === "roster_error" || k === "progress";
+const isManager = (k: DraftKind) => k === "escalation" || k === "escalation_help" || k === "summary" || k === "roster_error" || k === "progress";
 
 export function subjectFor(i: DraftInput): string {
   if (i.kind === "summary") return "Creator outreach summary";
   if (i.kind === "progress") return "Creator outreach progress (2 hours)";
   if (i.kind === "roster_error") return "ROSTER ERROR: Creator outreach not started";
-  if (i.kind === "escalation") return `ESCALATION [${i.invites[0].inviteId}]`;
+  if (i.kind === "escalation" || i.kind === "escalation_help") return `ESCALATION [${i.invites[0].inviteId}]`; // same thread
   // Every email to a creator uses the same subject, starting with all invite IDs of their thread,
   // so the whole negotiation stays in one email conversation (PROMPT.md 4: follow-ups keep both IDs).
   const ids = i.threadTags?.length ? i.threadTags : i.invites.map((v) => v.inviteId);
@@ -93,17 +94,21 @@ export function escalationLines(a: EscalationAsk): { asked: string[]; approve: s
 /** Agreed payment terms (decided by the manager, 2026-12-01). Code-filled; Agent R cannot change them. */
 export const PAYMENT_TERMS = "100% of the agreed fee within 7 days of the content going live, against your invoice.";
 
-/** "2026-12-20" → "20 December 2026" (unparseable dates are shown as given). */
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th"}`;
+
+/** "2026-12-12" → "12th December 2026" (manager's format, 2026-12-01). Unparseable dates are shown as given. */
 export function niceDate(d: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d);
-  if (!m) return d;
-  return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+  if (!m || +m[2] < 1 || +m[2] > 12) return d;
+  return `${ordinal(+m[3])} ${MONTHS[+m[2] - 1]} ${m[1]}`;
 }
 
 /** The fixed part. Agent R cannot change it. */
 function factsFor(i: DraftInput): string {
   if (i.kind === "summary" || i.kind === "progress") return (i.summaryLines ?? []).join("\n");
   if (i.kind === "roster_error") return (i.errors ?? []).map((e) => `- ${e}`).join("\n");
+  if (i.kind === "escalation_help") return [`Invite ID: ${i.invites[0].inviteId}`, ...(i.errors ?? []).map((e) => `- ${e}`)].join("\n");
   if (i.kind === "escalation") {
     const v = i.invites[0];
     const lines = [
@@ -114,7 +119,9 @@ function factsFor(i: DraftInput): string {
       const e = escalationLines(i.ask);
       if (e.asked.length) lines.push("", "WHAT THEY ASKED", ...e.asked.map((x) => `- ${x}`));
       lines.push("", "WHAT EACH DECISION SENDS", `- Approve: ${e.approve}`, `- Refuse: ${e.refuse}`,
-        "- Write my own reply: your words, with the current terms.", "", "Nothing has been sent to the creator yet; they hear back once you decide.");
+        "- Write my own reply: your words, with the current terms.", "", "Nothing has been sent to the creator yet; they hear back once you decide.",
+        "", "HOW TO DECIDE", "Reply to this email with Approve or Refuse (or tell us what to say to the creator, e.g. a different posting date),",
+        "or use the buttons on the campaign page in the app.");
     }
     return lines.join("\n");
   }
@@ -187,7 +194,7 @@ function factsFor(i: DraftInput): string {
     .map((v) => {
       const lines = [`Invite ${v.inviteId}: ${v.campaign}`];
       if (showFee || i.kind === "holding" || i.kind === "clarify") lines.push(`Deliverables: ${v.deliverables}`);
-      if (showFee) lines.push(`Fee: ${money(v.fee ?? 0)}`, `Post by: ${v.postDeadline}`);
+      if (showFee) lines.push(`Fee: ${money(v.fee ?? 0)}`, `Post by: ${niceDate(v.postDeadline)}`);
       return lines.join("\n");
     })
     .join("\n\n");
@@ -211,7 +218,11 @@ const TEMPLATES: Record<DraftKind, Wording> = {
     closing: "We really appreciate your time and would love to work with you on a future campaign.",
   },
   holding: { opening: "Thank you for your reply. We have noted your request and passed it to our team.", closing: "We will get back to you soon." },
-  escalation: { opening: "A creator has asked for something outside the brief. Please decide how to reply.", closing: "You can decide in the app." },
+  escalation: { opening: "A creator has asked for something outside the brief. Please decide how to reply.", closing: "" },
+  escalation_help: {
+    opening: "We could not act on your reply to this escalation, so nothing has been sent to the creator.",
+    closing: "Please reply to this email with Approve or Refuse, or tell us what to say to the creator. You can also decide on the campaign page in the app.",
+  },
   summary: { opening: "All invitations are now closed or accounted for. Final status of each:", closing: "" },
   roster_error: { opening: "The uploaded file has problems, so no creator was contacted:", closing: "Please fix these and upload again." },
   progress: {
@@ -298,7 +309,7 @@ export function checkDraft(i: DraftInput, d: { subject: string; body: string }, 
     if (!d.body.includes(v.inviteId)) return "missing invite ID";
     if (FEE_KINDS.includes(i.kind) && v.fee !== null && !d.body.includes(money(v.fee))) return "fee missing or changed";
   }
-  if (i.kind === "summary" || i.kind === "progress" || i.kind === "roster_error") {
+  if (i.kind === "summary" || i.kind === "progress" || i.kind === "roster_error" || i.kind === "escalation_help") {
     if (!d.body.includes(factsFor(i))) return "fixed lines changed";
   }
   const written = `${w.opening}\n${w.closing}`;

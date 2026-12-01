@@ -34,7 +34,7 @@ describe("the decision email states the approved terms", () => {
     const r = await draftEmail(base, null);
     if (!r.ok) throw new Error();
     for (const s of ["move the posting date to the later date you asked for", "UPDATED TERMS",
-      "Post by: 25 December 2026 (the later date you asked for)", "Our maximum budget: ₹15,000", "highest fee we can offer", "reply to confirm"])
+      "Post by: 25th December 2026 (the later date you asked for)", "Our maximum budget: ₹15,000", "highest fee we can offer", "reply to confirm"])
       expect(r.body).toContain(s);
     expect(r.body).not.toContain("₹12,000");
     expect(r.body).not.toContain("20 December");
@@ -45,7 +45,7 @@ describe("the decision email states the approved terms", () => {
     if (!r.ok) throw new Error();
     expect(r.body).toContain("including the later posting date you asked for");
     expect(r.body).toContain("Agreed fee: ₹14,000");
-    expect(r.body).toContain("Post by: 25 December 2026");
+    expect(r.body).toContain("Post by: 25th December 2026");
   });
 });
 
@@ -56,10 +56,10 @@ describe("the escalation email tells the manager exactly what each decision send
       ask: { requestedFee: 16000, requestedPostDate: "2026-12-25", postDeadline: "2026-12-20", currentOffer: 12000, standard: 12000, max: 15000 } }, null);
     if (!r.ok) throw new Error();
     for (const s of [
-      "A later posting date: 25 December 2026 (now 20 December 2026)",
+      "A later posting date: 25th December 2026 (now 20th December 2026)",
       "A fee of ₹16,000 (standard ₹12,000, max ₹15,000), above the max",
-      "Approve: we accept posting by 25 December 2026; we offer our maximum budget of ₹15,000, and the creator confirms.",
-      "Refuse: the posting date stays 20 December 2026; we offer our maximum budget of ₹15,000, and the creator confirms.",
+      "Approve: we accept posting by 25th December 2026; we offer our maximum budget of ₹15,000, and the creator confirms.",
+      "Refuse: the posting date stays 20th December 2026; we offer our maximum budget of ₹15,000, and the creator confirms.",
       "Nothing has been sent to the creator yet"]) expect(r.body).toContain(s);
     expect(r.subject).toBe("ESCALATION [INV-002]");
   });

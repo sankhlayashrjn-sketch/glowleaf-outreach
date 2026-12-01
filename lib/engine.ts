@@ -1,6 +1,7 @@
 // Ties the pieces together: database + rules + Agent R + outbox. (PROMPT.md sections 5, 6, 11)
 import { draftEmail, type DraftInput, type DraftKind, type InviteFacts, type Writer } from "./drafter";
-import { geminiClassifier, geminiLesson, geminiWriter } from "./gemini";
+import { geminiClassifier, geminiLesson, geminiManagerReader, geminiWriter } from "./gemini";
+import type { ManagerReader } from "./managerReply";
 import { deliver, envFromProcess, resendSender, type Env, type Sender, type Store } from "./outbox";
 import { readReply, stripQuoted, type Classifier } from "./reader";
 import { decideReply, dueAction, firstInvite, withDateRequest, type Decision, type Reading, type EmailKind, type InviteState, type Status } from "./rules";
@@ -14,6 +15,7 @@ export type Deps = {
   now: () => Date; pauseMs: number; // pause between sends (Resend allows ~2 per second)
   waits: () => Promise<Waits>;
   lesson?: (emailType: string, before: string, after: string, notes: string) => Promise<string>; // Agent R, job 3
+  managerReader?: ManagerReader; // reads the manager's email replies to escalations
 };
 
 export const defaultDeps = (): Deps => {
@@ -23,6 +25,7 @@ export const defaultDeps = (): Deps => {
   writer: process.env.GEMINI_API_KEY && process.env.GEMINI_MODEL ? geminiWriter() : null,
   now: () => new Date(), pauseMs: 600, waits: getWaits,
   lesson: process.env.GEMINI_API_KEY && process.env.GEMINI_MODEL ? geminiLesson : undefined,
+  managerReader: process.env.GEMINI_API_KEY && process.env.GEMINI_MODEL ? geminiManagerReader() : undefined,
   };
 };
 
@@ -455,17 +458,22 @@ export async function pollGmail(deps: Deps): Promise<number> {
   if (!(await gmailStatus()).connected) return 0;
   if (!(await claimPoll())) return 0;
   const db = sql();
+  // The manager's replies to escalations first: they are decisions, not creator replies.
+  const { pollManagerReplies } = await import("./managerReply"); // loaded here to avoid an import cycle
+  let handled = await pollManagerReplies(deps).catch(() => 0);
+  // Creator threads only: an escalation thread (to the manager) is never read as a creator reply.
   const rows = await db`SELECT e.gmail_thread_id AS t, e.invite_id, e.id FROM emails e JOIN campaigns c ON c.id = e.campaign_id
-    WHERE e.gmail_thread_id IS NOT NULL AND c.archived_at IS NULL ORDER BY e.id`;
+    WHERE e.gmail_thread_id IS NOT NULL AND c.archived_at IS NULL
+      AND e.gmail_thread_id NOT IN (SELECT gmail_thread_id FROM emails WHERE kind IN ('escalation', 'escalation_help') AND gmail_thread_id IS NOT NULL)
+    ORDER BY e.id`;
   const byThread = new Map<string, string[][]>(); // thread → invite lists of the emails we sent in it
   for (const r of rows) {
     const k = r.t as string;
     byThread.set(k, [...(byThread.get(k) ?? []), r.invite_id ? (r.invite_id as string).split(",") : []]);
   }
-  if (!byThread.size) return 0;
+  if (!byThread.size) return handled;
   const msgs = await recentReplies(new Set(byThread.keys()), async (id) =>
     (await db`SELECT 1 FROM replies WHERE dedupe_key = ${"gmail:" + id} OR dedupe_key LIKE ${"gmail:" + id + ":%"}`).length > 0);
-  let handled = 0;
   for (const m of msgs) {
     const ids = invitesForReply(m.subject, byThread.get(m.threadId) ?? []);
     if (!ids.length || !m.text) continue;
