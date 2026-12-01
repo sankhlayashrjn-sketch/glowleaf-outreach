@@ -61,6 +61,13 @@ export const neonStore: Store = {
     await db`UPDATE emails SET body = ${n.body}, subject = ${n.subject}, state = ${n.state}, send_result = ${n.sendResult},
       sent_at = ${n.sentAt}, actual_to = ${n.actualTo}, gmail_thread_id = ${n.threadId ?? null} WHERE id = ${id}`;
   },
+  async sentToday() {
+    // start of today in India time (UTC+05:30)
+    const ist = new Date(Date.now() + 5.5 * 3600_000);
+    const start = new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate()) - 5.5 * 3600_000);
+    const r = await sql()`SELECT COUNT(*)::int AS n FROM emails WHERE state = 'sent' AND sent_at >= ${start}`;
+    return r[0].n as number;
+  },
   async findThread(campaignId, subject) {
     if (campaignId === null) return null;
     const r = await sql()`SELECT gmail_thread_id FROM emails WHERE campaign_id = ${campaignId} AND subject = ${subject}

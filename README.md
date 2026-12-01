@@ -2,24 +2,27 @@
 
 Glowleaf runs about four influencer campaigns a month. Today a manager emails every creator, reads replies and
 negotiates by hand. This app does that end to end: **the manager uploads one Excel file**, and the app emails each
-creator, negotiates within fixed fee limits, and **reports back once**, with every invitation either confirmed or
-clearly accounted for.
+creator, negotiates within fixed fee limits, and reports back to the manager: a progress summary 2 hours after the
+upload, and a final summary once every invitation is confirmed or clearly accounted for.
 
 - **Live app:** https://glowleaf-outreach-navy.vercel.app (no login, starts in auto-send mode)
-- **Stack:** Next.js (App Router, TypeScript) on Vercel · Neon Postgres · Gemini (Google Gen AI SDK) · Resend (send + inbound) · SheetJS
+- **Stack:** Next.js (App Router, TypeScript) on Vercel · Neon Postgres · Gemini (Google Gen AI SDK) · Gmail API (OAuth: send + read replies) · Resend (fallback) · SheetJS
 
 ## How it works
 
-1. **Upload** the roster (`Creators` + `Invitations` sheets). Every row is validated first. If anything is wrong,
+1. **Upload** the roster (`Creators` + `Invitations` sheets). Every row is checked against the template first: every
+   field must be filled, emails must be valid and creator IDs unique. If anything is wrong,
    **nothing is sent**, every problem is listed, and the managers get `ROSTER ERROR: Creator outreach not started`.
 2. **Outreach:** one email per creator, offering the standard fee with deliverables and posting deadline.
    A creator invited twice for the *same* campaign and deliverables gets one thread (the second invite copies the
    result). A creator invited to *different* campaigns gets one email listing both invites, each negotiated separately.
-3. **Replies** (real email via the Resend webhook, or `POST /api/reply`) are read by **Agent R**, which only labels
+3. **Replies** (read from the connected Gmail, only in threads the app started, or `POST /api/reply`) are read by **Agent R**, which only labels
    meaning and any fee. **Plain code decides money and status.**
 4. **Time:** one reminder per waiting point, then `NO_RESPONSE`. There are no background timers: the check runs on every
    request and page load, from the **Check now** button, and from `POST /api/tick`.
-5. **Summary:** sent exactly once when every invitation is final, one line per invitation in file order:
+5. **Summaries:** `Creator outreach progress (2 hours)` is sent once, 2 hours after the upload, if some invitations
+   are still open (shown as `OPEN`). `Creator outreach summary` is sent exactly once when every invitation is final.
+   Both have one line per invitation in file order:
    ```
    INV-001 | CONFIRMED | 12000
    INV-002 | DECLINED | -
@@ -47,12 +50,16 @@ These parts are filled in by code; Agent R only writes the opening and closing.
 | After the counter: still wants more | Polite no, **DECLINED** |
 | No | Thank-you, **DECLINED** |
 | "Don't email me again" | Never emailed again, **DECLINED** |
-| Exclusivity, ad reuse, or anything the brief doesn't cover | Holding reply + `ESCALATION [INV-xxx]` to the manager, **ESCALATED** |
+| Exclusivity, ad reuse, a different posting date, or anything else the brief doesn't cover | `ESCALATION [INV-xxx]` to the manager only (no email to the creator), **ESCALATED** |
+| A question about this campaign | Answered from the uploaded data only (at most 2 per invite) |
+| A question about anything else | "Outside the scope of this conversation" |
 | Unclear (or Gemini fails) | Ask once; still unclear, **DECLINED** |
 | Silence | One reminder after `REMINDER_AFTER_MIN`; **NO_RESPONSE** at `NO_RESPONSE_AFTER_MIN` (counted from when the email was sent) |
 
-After an escalation the manager chooses **Approve request / Refuse request / Write my own reply**. Agent R drafts the
-reply and the invite continues under the same rules. The manager can also change **CONFIRMED → DECLINED** (creator backed out).
+Fees never escalate: they follow the rules above. The escalation email and the campaign page show what the creator asked
+and exactly what **Approve request / Refuse request** will send; there is also **Write my own reply**. The reply states
+the approved terms (for example the later posting date, and a fee above max offered at max), and the invite continues
+under the same rules. The manager can also change **CONFIRMED → DECLINED** (creator backed out).
 
 Replies after the cut-off (campaign date, else each invite's posting deadline) go to **Late replies**. Replies to an
 invite that is already finished go to **Replies to review**. Neither gets an automatic reply or changes the status.
@@ -67,8 +74,8 @@ invite that is already finished go to **Replies to review**. Neither gets an aut
   the opening and closing. Every draft is checked: correct subject, fee equals the rule decision and ≤ max, no yes/no on
   extra terms, never to opted-out creators. A failure or Gemini error uses a plain template.
 - **Memory of edits:** lessons are learned only in review mode, only with **Remember this** ticked. They are wording-only
-  (no numbers, fees, names, emails or extra terms) and apply only to the same email type. The manager can view, edit,
-  switch off or delete them.
+  (no numbers, fees, names, emails or extra terms) and apply only to the same email type. They are kept in the backend
+  (`/api/lessons`); the screen is hidden from the menu.
 - **Redraft notes cannot break rules.** For example, "offer ₹20,000" when max is ₹14,000 is blocked with a plain reason.
 - **Records:** every draft, edit, redraft, send and status change is logged (`audit_log`). Agent R never deletes records.
 - **Money:** no email may agree to, and no record may store, a CONFIRMED fee above `max`.
@@ -76,7 +83,11 @@ invite that is already finished go to **Replies to review**. Neither gets an aut
 ## Modes
 
 **Auto-send** (default): draft, check, send. **Review:** every email (to creators and to the manager) waits in the
-review queue until the manager presses **Send**. The switch is on the Settings screen, open to anyone.
+review queue until the manager presses **Send** or **Delete, don't send** (deleting a draft the invite is waiting on
+closes it as DECLINED). The switch is on the Settings screen, open to anyone.
+
+**Campaigns** can be filtered in Review, Outbox and Replies, and **archived**: an archived campaign is stopped and hidden
+(no emails, replies not processed, drafts on hold); **Restore** brings it back and restarts its timers.
 
 ## API
 
@@ -133,14 +144,15 @@ error case. Regenerate them with `node scripts/make-samples.mjs`.
    The Google login is stored encrypted; once connected, only the same account can reconnect. While the Google app is
    in Testing status, Google ends the login after 7 days: Settings shows the end date and every page shows a Reconnect banner 2 days before (or as soon as Google refuses the login). Make the Google app Internal or In production and set GOOGLE_LOGIN_NO_EXPIRY=true to remove the limit. If Gmail fails while the test
    redirect is on, the app falls back to Resend.
-6. **Real recipients (owner only):** by default every email goes to `REDIRECT_ALL_EMAIL_TO`. To email the real addresses
-   from the file, set `SEND_TO_REAL_RECIPIENTS=true` in Vercel and redeploy. It is deliberately not a switch in the open
+6. **Real recipients (owner only):** the live app has `SEND_TO_REAL_RECIPIENTS=true`, so emails go to the real addresses
+   in the file from the connected Gmail. Without it every email goes to `REDIRECT_ALL_EMAIL_TO`. Change it in Vercel and redeploy. It is deliberately not a switch in the open
    web page, so nobody with the link can email real people.
 
 ```
 DATABASE_URL  GEMINI_API_KEY  GEMINI_MODEL  RESEND_API_KEY  RESEND_FROM  RESEND_INBOUND_ADDRESS
 REDIRECT_ALL_EMAIL_TO  RESEND_WEBHOOK_SECRET  REMINDER_AFTER_MIN (default 30)  NO_RESPONSE_AFTER_MIN (default 60)
 optional: GOOGLE_CLIENT_ID  GOOGLE_CLIENT_SECRET  SEND_TO_REAL_RECIPIENTS (true to email the real addresses)
+          DAILY_EMAIL_CAP (default 200)  GOOGLE_LOGIN_NO_EXPIRY
 ```
 If any are missing, the app still starts, and `/api/health` and Settings list the missing names (never values).
 
@@ -161,10 +173,14 @@ Local: `npm install`, put the env vars in `.env.local`, then `npm run dev`.
 
 ## Known limits
 
-- **Sandbox redirect:** Resend's sandbox only delivers to the account owner, so every email goes to
-  `REDIRECT_ALL_EMAIL_TO`, subject unchanged, body starting with `Intended for: <real recipient>`.
-  Replies are matched by `[INV-xxx]` in the subject, not by sender.
-- **No background timers** (Vercel Hobby): reminders, `NO_RESPONSE` and the summary happen on the next request, page
+- **Gmail login:** while the Google app is in Testing status the login ends after 7 days; reconnect on Settings
+  (a banner warns 2 days before). If it ends, emails fail with a clear reason and replies are not read until reconnected.
+- **Daily cap:** at most `DAILY_EMAIL_CAP` (200) emails are sent per day (India time), below Gmail's own limit.
+  Past it, emails are marked failed with "Daily limit … reached"; the count is on Settings.
+- **Gemini limits:** busy or rate-limited calls are retried 3 times (about 13 s); if they still fail, the reply is
+  treated as unclear and emails use a plain template.
+- Replies are matched by thread and by `[INV-xxx]` in the subject, not by sender.
+- **No background timers** (Vercel Hobby): reminders, `NO_RESPONSE`, the 2-hour progress summary and the final summary happen on the next request, page
   load, **Check now** or `POST /api/tick`. If nobody visits, nothing advances. If the first check after an email
   comes only after the no-response time, the invite goes straight to `NO_RESPONSE` without a reminder.
 - **Open to anyone with the link:** there is no login, by design for grading, so anyone can upload, decide escalations or

@@ -1,7 +1,8 @@
 # Demo script
 
 About 10 minutes. Live app: https://glowleaf-outreach-navy.vercel.app. Files are in `samples/`.
-Every email lands in the sandbox inbox with `Intended for: …` at the top.
+Real sending is on: emails go from the connected Gmail to the addresses in the file, so use a roster with inboxes you
+control. Check Settings first: Gmail connected, login end date, and today's sent count against the daily limit.
 
 ## 1. Invalid file → errors, nothing sent (1 min)
 
@@ -34,10 +35,11 @@ Reply as the creator: answer the invite email from the creator's inbox (Gmail co
 ## 4. Escalation and the manager's decision (1.5 min)
 
 1. INV-008: `I can do it, but only with category exclusivity for 3 months.` → ESCALATED.
-2. Inbox: the creator gets a holding reply; the manager gets `ESCALATION [INV-008]` with the request and current offer.
+2. Inbox: the creator gets nothing yet; the manager gets `ESCALATION [INV-008]` with what was asked and what each
+   decision will send.
 3. INV-009: `Can you send free products and move the deadline by two weeks?` → also ESCALATED ("anything else the brief doesn't cover").
-4. On the campaign page the escalated row is amber and shows what the creator asked. Press **Approve request** → Agent R
-   drafts the reply and the invite is open again. Reply `Yes, sounds good!` → CONFIRMED at the current offer.
+4. On the campaign page the escalated row is amber and shows what the creator asked and what Approve / Refuse will send.
+   Press **Approve request** → the reply states the approved terms (e.g. the later posting date) and the invite is open again. Reply `Yes, sounds good!` → CONFIRMED at the current offer.
 5. On a confirmed invite press **Creator backed out** → DECLINED.
 
 ## 5. Review mode, edit + Remember this, redraft (2 min)
@@ -46,9 +48,10 @@ Reply as the creator: answer the invite email from the creator's inbox (Gmail co
 2. Reply to INV-011: `Could you do 20k?` → nothing is sent; the counter waits in the **Review queue** (top-bar counter shows 1).
 3. **Redraft with notes:** `offer them ₹20,000 instead` → blocked: "the most this creator can be offered is ₹10,000".
 4. **Redraft with notes:** `warmer and shorter` → Agent R rewrites; the fee line is unchanged.
-5. Edit a sentence yourself, tick **Remember this**, press **Send**. The lesson appears under **Agent R lessons**:
-   wording only, for counter emails only. Switch it off or edit it there.
-6. Switch back to **Auto-send**.
+5. Edit a sentence yourself, tick **Remember this**, press **Send**. The lesson is stored in the backend
+   (`GET /api/lessons`): wording only, for counter emails only.
+6. On another draft press **Delete, don't send**: nothing is sent and the invite closes as DECLINED.
+7. Switch back to **Auto-send**.
 
 ## 6. Late reply and finished invites (0.5 min)
 
@@ -58,7 +61,15 @@ Reply as the creator: answer the invite email from the creator's inbox (Gmail co
    Live demo: upload `valid.xlsx` with today as the campaign date, and replies from tomorrow go there.
    The automated test injects the time.
 
-## 7. Summary (1 min)
+## 7. Questions and archive (0.5 min)
+
+1. Reply `What is the product?` → answered from the uploaded data. `What is the weather?` → "outside the scope of this conversation".
+2. On a campaign press **Archive**: it stops and moves to the Archive tab. **Restore** brings it back.
+
+## 8. Summaries (1 min)
+
+Two hours after the upload, if invites are still open, the manager gets `Creator outreach progress (2 hours)`
+(open invites show `OPEN`).
 
 1. **Settings** → set wait times to 1 and 2 minutes, wait, then press **Check now**: silent invites get one reminder,
    then NO_RESPONSE.

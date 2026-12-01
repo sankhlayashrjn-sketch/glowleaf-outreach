@@ -36,6 +36,7 @@ const STATEMENTS = [
   `ALTER TABLE invites ADD COLUMN IF NOT EXISTS questions_answered int NOT NULL DEFAULT 0`, // replies sent to creator questions
   `ALTER TABLE emails ADD COLUMN IF NOT EXISTS gmail_thread_id text`,
   `ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS archived_at timestamptz`, // archived = stopped and hidden
+  `ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS progress_sent boolean NOT NULL DEFAULT false`, // 2-hour progress summary sent
   `ALTER TABLE invites ADD COLUMN IF NOT EXISTS requested_fee numeric`,      // escalation: fee the creator asked for
   `ALTER TABLE invites ADD COLUMN IF NOT EXISTS requested_post_date date`,   // escalation: posting date the creator asked for
   `ALTER TABLE emails ADD COLUMN IF NOT EXISTS draft_input jsonb`,  // what the draft was built from (for redraft)

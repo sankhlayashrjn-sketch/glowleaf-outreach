@@ -5,7 +5,8 @@
 import { decisionTerms, type EmailKind } from "./rules";
 
 // decision: reply to the creator after the manager decides on an escalation (PROMPT.md 5.1)
-export type DraftKind = EmailKind | "decision" | "escalation" | "summary" | "roster_error";
+// progress: 2-hour progress summary to the manager (its own subject; the final summary is still sent once)
+export type DraftKind = EmailKind | "decision" | "escalation" | "summary" | "roster_error" | "progress";
 
 export type InviteFacts = {
   inviteId: string;
@@ -50,10 +51,11 @@ export type DraftResult = ({ ok: true } & Draft) | { ok: false; reason: string }
 
 const money = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 const FEE_KINDS: DraftKind[] = ["invite", "counter", "confirm", "reminder", "decision", "answer", "off_topic"];
-const isManager = (k: DraftKind) => k === "escalation" || k === "summary" || k === "roster_error";
+const isManager = (k: DraftKind) => k === "escalation" || k === "summary" || k === "roster_error" || k === "progress";
 
 export function subjectFor(i: DraftInput): string {
   if (i.kind === "summary") return "Creator outreach summary";
+  if (i.kind === "progress") return "Creator outreach progress (2 hours)";
   if (i.kind === "roster_error") return "ROSTER ERROR: Creator outreach not started";
   if (i.kind === "escalation") return `ESCALATION [${i.invites[0].inviteId}]`;
   // Every email to a creator uses the same subject, starting with all invite IDs of their thread,
@@ -100,7 +102,7 @@ export function niceDate(d: string): string {
 
 /** The fixed part. Agent R cannot change it. */
 function factsFor(i: DraftInput): string {
-  if (i.kind === "summary") return (i.summaryLines ?? []).join("\n");
+  if (i.kind === "summary" || i.kind === "progress") return (i.summaryLines ?? []).join("\n");
   if (i.kind === "roster_error") return (i.errors ?? []).map((e) => `- ${e}`).join("\n");
   if (i.kind === "escalation") {
     const v = i.invites[0];
@@ -212,6 +214,10 @@ const TEMPLATES: Record<DraftKind, Wording> = {
   escalation: { opening: "A creator has asked for something outside the brief. Please decide how to reply.", closing: "You can decide in the app." },
   summary: { opening: "All invitations are now closed or accounted for. Final status of each:", closing: "" },
   roster_error: { opening: "The uploaded file has problems, so no creator was contacted:", closing: "Please fix these and upload again." },
+  progress: {
+    opening: "It has been 2 hours since this roster was uploaded. Here is where every invitation stands right now (OPEN means still in progress):",
+    closing: "You will get the final summary once every invitation is finished.",
+  },
   decision: { opening: "Thank you for your patience while we looked at your request.", closing: "Please reply to confirm you are happy to go ahead at this fee." },
   answer: {
     opening: "Thank you for your question. Here are the details of the collaboration we are offering.",
@@ -292,7 +298,7 @@ export function checkDraft(i: DraftInput, d: { subject: string; body: string }, 
     if (!d.body.includes(v.inviteId)) return "missing invite ID";
     if (FEE_KINDS.includes(i.kind) && v.fee !== null && !d.body.includes(money(v.fee))) return "fee missing or changed";
   }
-  if (i.kind === "summary" || i.kind === "roster_error") {
+  if (i.kind === "summary" || i.kind === "progress" || i.kind === "roster_error") {
     if (!d.body.includes(factsFor(i))) return "fixed lines changed";
   }
   const written = `${w.opening}\n${w.closing}`;

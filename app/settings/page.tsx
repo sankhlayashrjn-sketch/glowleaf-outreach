@@ -14,6 +14,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const missing = missingEnv();
   const gmail = problem ? null : await gmailStatus().catch(() => null);
   const env = envFromProcess();
+  const sentToday = problem ? null : await neonStore.sentToday!().catch(() => null);
 
   return (
     <Screen title="Settings" sub="Open to anyone with the link. There is no login.">
@@ -33,6 +34,10 @@ export default async function Settings({ searchParams }: { searchParams: Promise
             <b>{gmail?.connected ? gmail.email : gmail?.configured ? "Not connected" : "Google keys not set"}</b></div>
           <div className="stat"><span>Emails go to</span>
             <b>{env.real ? "The real recipients in the file" : `Your test inbox (${env.redirectTo ?? "not set"})`}</b></div>
+          {sentToday !== null && (
+            <div className="stat"><span>Sent today (daily limit)</span>
+              <b style={{ color: sentToday >= (env.dailyCap ?? 200) ? "var(--red)" : undefined }}>{sentToday} / {env.dailyCap}</b></div>
+          )}
           {gmail?.connected && (
             <div className="stat"><span>Login ends</span>
               <b style={{ color: gmail.broken ? "var(--red)" : undefined }}>

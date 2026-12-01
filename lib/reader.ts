@@ -19,7 +19,7 @@ export type ReadResult = { reading: Reading; note: string; ok: boolean };
 
 const INTENTS: Intent[] = ["accept", "decline", "counter", "unclear", "extra_terms", "stop", "question"];
 const TERMS = ["exclusivity", "ad_usage", "other"];
-const TIMEOUT_MS = 15000;
+const TIMEOUT_MS = 30000; // room for Gemini retries on rate limits (see withRetry)
 
 const UNCLEAR: Reading = { intent: "unclear", fee: null, extraTerms: [], coveredByDeliverables: false };
 

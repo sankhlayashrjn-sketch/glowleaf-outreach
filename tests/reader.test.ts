@@ -53,7 +53,7 @@ describe("readReply (rule 13)", () => {
     const r = await readReply(hanging, "yes", ctx);
     expect(r.reading.intent).toBe("unclear");
     expect(r.note).toContain("timed out");
-  }, 20000);
+  }, 45000);
   it("a good answer comes through with its note", async () => {
     const r = await readReply(fake({ intent: "accept", fee: null, note: "says yes" }), "yes", ctx);
     expect(r).toMatchObject({ ok: true, note: "says yes" });

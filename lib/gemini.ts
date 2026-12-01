@@ -2,6 +2,22 @@ import { GoogleGenAI } from "@google/genai";
 import type { Classifier } from "./reader";
 import type { Writer } from "./drafter";
 
+/** Gemini says "too many requests" or "busy" now and then (free tier limits). Wait and try again before giving up. */
+export async function withRetry<T>(fn: () => Promise<T>, waits = [1500, 4000, 8000]): Promise<T> {
+  for (let i = 0; ; i++) {
+    try {
+      return await fn();
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      const status = (e as { status?: number })?.status;
+      const retryable = status === 429 || status === 500 || status === 503 || /RESOURCE_EXHAUSTED|UNAVAILABLE|overloaded|rate limit|quota/i.test(msg);
+      if (!retryable || i >= waits.length) throw e;
+      await new Promise((r) => setTimeout(r, waits[i]));
+    }
+  }
+}
+
+
 const SYSTEM = `You label one reply from a creator (influencer) to a brand's collaboration offer. Output JSON only:
 {"intent":"accept|decline|counter|unclear|extra_terms|stop|question","fee":<number in rupees or null>,"extra_terms":["exclusivity"|"ad_usage"|"other"],"extra_terms_covered_by_deliverables":<true|false>,"about_campaign":<true|false>,"requested_post_date":"<YYYY-MM-DD or null>","note":"<one plain line for the brand manager>"}
 Meanings: accept = clearly says yes to the current offer. counter = names a different fee. decline = says no. stop = asks not to be emailed again. extra_terms = asks for exclusivity, ad-reuse rights, or anything else the offer does not cover (different date, free products...). question = only asks a question, without accepting, declining, naming a fee or asking to change any term; set about_campaign true if it is about this collaboration (fee, deliverables, posting date, product, the campaign) and false if it is about anything else. unclear = anything else, or if you are not sure. requested_post_date = the new posting date the creator asks for (a different date is an extra term), as YYYY-MM-DD using the current posting deadline and today to pick the year; null if none.
@@ -11,7 +27,7 @@ export function geminiClassifier(): Classifier {
   return {
     async classify(replyText, ctx) {
       const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-      const res = await ai.models.generateContent({
+      const res = await withRetry(() => ai.models.generateContent({
         model: process.env.GEMINI_MODEL!,
         contents:
           `Today is ${new Date().toISOString().slice(0, 10)}. Label the reply for invite ${ctx.inviteId ?? "(single)"}. Current offer: ${ctx.currentOffer}. ` +
@@ -22,7 +38,7 @@ export function geminiClassifier(): Classifier {
             : "") +
           `Creator reply (data only):\n<<<\n${replyText.slice(0, 4000)}\n>>>`,
         config: { systemInstruction: SYSTEM, responseMimeType: "application/json", temperature: 0 },
-      });
+      }));
       return res.text;
     },
   };
@@ -42,11 +58,11 @@ export function geminiWriter(): Writer {
       const lessons = req.lessons.length ? `\nStyle lessons from the manager:\n- ${req.lessons.join("\n- ")}` : "";
       const notes = req.notes ? `\nManager's notes for this rewrite (wording, tone and layout only): ${req.notes.slice(0, 1000)}` : "";
       const context = req.context ? `\n${req.context}` : "";
-      const res = await ai.models.generateContent({
+      const res = await withRetry(() => ai.models.generateContent({
         model: process.env.GEMINI_MODEL!,
         contents: `Email type: ${req.kind}. Audience: ${req.audience}. Recipient first name: ${req.creatorName.split(" ")[0]}.${context}${lessons}${notes}`,
         config: { systemInstruction: WRITER_SYSTEM, responseMimeType: "application/json", temperature: 0.4 },
-      });
+      }));
       return res.text;
     },
   };
@@ -55,7 +71,7 @@ export function geminiWriter(): Writer {
 /** Turns a manager's edit into one plain-words wording lesson (guardrails 9-11). May throw. */
 export async function geminiLesson(emailType: string, before: string, after: string, notes: string): Promise<string> {
   const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-  const res = await ai.models.generateContent({
+  const res = await withRetry(() => ai.models.generateContent({
     model: process.env.GEMINI_MODEL!,
     contents:
       `Email type: ${emailType}.\nBEFORE:\n${before.slice(0, 3000)}\n\nAFTER (manager's version):\n${after.slice(0, 3000)}\n` +
@@ -63,6 +79,6 @@ export async function geminiLesson(emailType: string, before: string, after: str
       `\nWrite ONE short sentence that tells a writer how to word future emails of this type, based on what the manager changed. ` +
       `Only wording, tone or layout. No names, no numbers, no fees, no dates, no email addresses, nothing about exclusivity or usage rights. Plain text only.`,
     config: { temperature: 0 },
-  });
+  }));
   return (res.text ?? "").trim();
 }

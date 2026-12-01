@@ -87,11 +87,13 @@ export const toState = (i: Inv, c: Cre): InviteState => ({
 });
 
 export const FINAL: Status[] = ["CONFIRMED", "DECLINED", "NO_RESPONSE", "ESCALATED"];
+/** A progress summary goes to the manager this long after upload, if the campaign is not finished yet. */
+export const PROGRESS_AFTER_MIN = 120;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // ---------- sending ----------
 
-const isManagerKind = (k: DraftKind) => k === "escalation" || k === "summary" || k === "roster_error";
+const isManagerKind = (k: DraftKind) => k === "escalation" || k === "summary" || k === "roster_error" || k === "progress";
 
 export type Item = { inv: Inv; fee: number | null };
 export const facts = (it: Item, c: Cre): InviteFacts => ({
@@ -353,14 +355,17 @@ export async function advanceOverdue(deps: Deps, onlyCampaignId?: number): Promi
   const now = deps.now();
   const w = await deps.waits();
   const dueBefore = new Date(now.getTime() - w.reminderAfterMin * 60000);
+  const progressBefore = new Date(now.getTime() - PROGRESS_AFTER_MIN * 60000);
 
-  // Campaigns that may need work: summary not sent, and either something is due or nothing is open.
+  // Campaigns that may need work: summary not sent, and something is due, nothing is open,
+  // or the 2-hour progress summary is due.
   const cands = await db`
     SELECT c.id FROM campaigns c WHERE NOT c.summary_sent AND c.archived_at IS NULL
       AND (${onlyCampaignId ?? null}::int IS NULL OR c.id = ${onlyCampaignId ?? null})
       AND (EXISTS (SELECT 1 FROM invites i WHERE i.campaign_id = c.id AND i.status = 'OPEN' AND i.copy_of IS NULL
                      AND i.waiting_since IS NOT NULL AND i.waiting_since <= ${dueBefore})
-           OR NOT EXISTS (SELECT 1 FROM invites i WHERE i.campaign_id = c.id AND i.status = 'OPEN'))`;
+           OR NOT EXISTS (SELECT 1 FROM invites i WHERE i.campaign_id = c.id AND i.status = 'OPEN')
+           OR (NOT c.progress_sent AND c.created_at <= ${progressBefore}))`;
 
   for (const { id } of cands as { id: number }[]) {
     try { await advanceCampaign(deps, id, now, w); } catch { /* one bad campaign must not stop the others */ }
@@ -402,7 +407,23 @@ async function advanceCampaign(deps: Deps, campaignId: number, now: Date, w: Wai
 
   // Summary: once, when every invite is final (ESCALATED counts as final).
   const after = await loadInvites(campaignId);
-  if (after.some((i) => !FINAL.includes(i.status))) return;
+  if (after.some((i) => !FINAL.includes(i.status))) {
+    // Not finished yet: a one-time progress summary 2 hours after upload (manager's decision, 2026-12-01).
+    // Its own subject, so the final "Creator outreach summary" is still sent exactly once.
+    const created = (await db`SELECT created_at FROM campaigns WHERE id = ${campaignId}`)[0]?.created_at;
+    if (!created || now.getTime() - new Date(created as string).getTime() < PROGRESS_AFTER_MIN * 60000) return;
+    const won = await db`UPDATE campaigns SET progress_sent = true WHERE id = ${campaignId} AND NOT progress_sent AND NOT summary_sent RETURNING id`;
+    if (!won.length) return;
+    const lines = summaryLines(after);
+    for (const to of [...new Set(after.map((i) => i.managerEmail).filter(Boolean))]) {
+      const d = await draftEmail({ kind: "progress", creatorName: "", optedOut: false, invites: [], summaryLines: lines }, deps.writer);
+      if (!d.ok) continue;
+      await deliver(deps.store, deps.sender, deps.env, {
+        campaignId, inviteId: null, kind: "progress", intendedTo: to, subject: d.subject, body: d.body,
+      }).catch(() => {});
+    }
+    return;
+  }
   const claimed = await db`UPDATE campaigns SET summary_sent = true WHERE id = ${campaignId} AND NOT summary_sent RETURNING id`;
   if (!claimed.length) return;
   const lines = summaryLines(after);
