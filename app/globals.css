@@ -187,6 +187,18 @@ textarea.input { resize: vertical; min-height: 120px; line-height: 1.55; font-si
 .stat.tone-ESCALATED { border-left-color: var(--amber); }
 .row.attention { border-color: rgba(230, 169, 58, 0.35); background: linear-gradient(90deg, rgba(230, 169, 58, 0.07), transparent 40%), var(--surface); }
 
+/* stage line under each status chip: where the invite is, and the link to the next step */
+.statuscell { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 10px 0; }
+.stage { font-size: 12.5px; line-height: 1.4; color: var(--muted); }
+.stage a { color: var(--text); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-strong); white-space: nowrap; }
+.stage a:hover { text-decoration-color: currentColor; }
+.stage.action { color: var(--amber); }
+.stage.action a { color: var(--amber); }
+.stage.problem { color: var(--red); }
+.stage.problem a { color: var(--red); }
+.anchor { scroll-margin-top: 24px; }
+.anchor:target { outline: 2px solid var(--amber); outline-offset: 4px; border-radius: var(--r-card); }
+
 /* live counter pill in the top bar */
 .counter { display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); font-size: 13px; font-weight: 600; color: var(--muted); transition: border-color 200ms, color 200ms; }
 .counter:hover { color: var(--text); border-color: var(--line-strong); }

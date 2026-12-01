@@ -5,6 +5,16 @@ import { DbProblem, Screen } from "@/components/Screen";
 import { SimulateReply } from "@/components/SimulateReply";
 import { Icon } from "@/components/icons";
 import { campaignView, dbProblem } from "@/lib/queries";
+import { stageOf, type Stage } from "@/lib/stage";
+import { getWaits } from "@/lib/store";
+
+/** The stage line under a status chip, with a link to the next step. */
+function StageLine({ s }: { s: Stage }) {
+  const link = s.link && (s.link.href.startsWith("#")
+    ? <a href={s.link.href}>{s.link.label} →</a>
+    : <Link href={s.link.href} transitionTypes={["screen"]}>{s.link.label} →</Link>);
+  return <span className={`stage ${s.tone}`}>{s.text}{link && <> · {link}</>}</span>;
+}
 
 export const dynamic = "force-dynamic";
 
@@ -38,7 +48,8 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
   const v = await campaignView(id);
   if (!v) notFound();
 
-  const { invites, creators, lastReply, campaign } = v;
+  const { invites, creators, lastReply, lastEmail, campaign } = v;
+  const waits = await getWaits();
   const count = (s: string) => invites.filter((i) => i.status === s).length;
   const closed = invites.length - count("OPEN");
   const name = invites[0]?.campaignName ?? "Campaign";
@@ -64,8 +75,8 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
 
       <section style={{ marginTop: 28 }}>
         <h2 style={{ fontSize: 18, marginBottom: 14 }}>Invitations</h2>
-        <div className="rows" style={{ "--cols": "92px 1.3fr 1.4fr 130px 110px 1.4fr" } as React.CSSProperties}>
-          <div className="rowhead"><span>Invite</span><span>Creator</span><span>Brief</span><span>Status</span><span>Fee</span><span /></div>
+        <div className="rows" style={{ "--cols": "88px 1.1fr 1fr 1.8fr 96px auto" } as React.CSSProperties}>
+          <div className="rowhead"><span>Invite</span><span>Creator</span><span>Brief</span><span>Status · stage</span><span>Fee</span><span /></div>
           {invites.map((i, n) => {
             const c = creators.get(i.creatorId);
             const r = lastReply.get(i.copyOf ?? i.inviteId);
@@ -77,13 +88,18 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
                   <span className="meta">{i.copyOf ? `Same as ${i.copyOf}` : c?.optedOut ? "Asked not to be emailed" : c?.email}</span>
                 </span>
                 <span className="meta hide-sm">{i.deliverables}<br />Post by {i.postDeadline}</span>
-                <span><span className={`chip ${i.status}`}>{LABEL[i.status]}</span></span>
+                <span className="statuscell">
+                  <span className={`chip ${i.status}`}>{LABEL[i.status]}</span>
+                  <StageLine s={stageOf(i, lastEmail.get(i.inviteId), id, waits)} />
+                </span>
                 <span className="num">{i.status === "CONFIRMED" && i.fee !== null ? money(i.fee) : <span className="muted">-</span>}</span>
                 <span className="end">
                   {i.status === "CONFIRMED" && !i.copyOf && <MarkDeclined campaignId={id} inviteId={i.inviteId} />}
                 </span>
                 {i.status === "ESCALATED" && !i.copyOf && (
-                  <EscalationDecision campaignId={id} inviteId={i.inviteId} request={r?.body} note={r?.note} />
+                  <div id={`decide-${i.inviteId}`} className="anchor" style={{ gridColumn: "1 / -1" }}>
+                    <EscalationDecision campaignId={id} inviteId={i.inviteId} request={r?.body} note={r?.note} />
+                  </div>
                 )}
               </div>
             );
@@ -91,7 +107,7 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
         </div>
       </section>
 
-      <section style={{ marginTop: 28 }}>
+      <section id="simulate" className="anchor" style={{ marginTop: 28 }}>
         <SimulateReply campaignId={id} inviteIds={invites.filter((i) => !i.copyOf).map((i) => i.inviteId)} />
       </section>
     </Screen>

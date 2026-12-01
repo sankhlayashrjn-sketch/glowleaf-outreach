@@ -13,7 +13,7 @@ export function ReviewItem({ e, i }: { e: Email; i: number }) {
   const [redrafting, setRedrafting] = useState(false);
 
   return (
-    <article className="card" style={{ animation: "rise 520ms var(--ease) both", animationDelay: `${i * 50}ms` }}>
+    <article id={`email-${e.id}`} className="card anchor" style={{ animation: "rise 520ms var(--ease) both", animationDelay: `${i * 50}ms` }}>
       <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center", marginBottom: 12 }}>
         <span className="chip pending_review">{e.kind.replace("_", " ")}</span>
         <h2 style={{ margin: 0, fontSize: 17 }}>{e.subject}</h2>
