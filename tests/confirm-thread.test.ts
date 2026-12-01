@@ -40,6 +40,31 @@ describe("confirmation email", () => {
   });
 });
 
+describe("asking above the approved max", () => {
+  const above = (kind: "counter" | "polite_no") => ({ kind, creatorName: "Saurabh", optedOut: false,
+    invites: [{ ...inv(), max: 12000, fee: kind === "counter" ? 12000 : null }] } as DraftInput);
+  it("the counter states our maximum budget, the deliverables and the posting date", async () => {
+    const r = await draftEmail(above("counter"), null);
+    if (!r.ok) throw new Error();
+    for (const s of ["OUR MAXIMUM BUDGET", "Deliverables: 1 Reel & 5 stories", "Post by: 20 December 2026",
+      "Our maximum budget: ₹12,000", "This is the highest fee we can offer", "would love to have you", "looking forward to working with you"])
+      expect(r.body).toContain(s);
+  });
+  it("the polite no restates the maximum we could offer", async () => {
+    const r = await draftEmail(above("polite_no"), null);
+    if (!r.ok) throw new Error();
+    expect(r.body).toContain("Our maximum budget was: ₹12,000");
+    expect(r.body).toContain("budget for this campaign is fixed");
+  });
+  it("Agent R's wording still cannot add a number to the counter", async () => {
+    const w: Writer = { write: async () => ({ opening: "We could stretch to 13k for you.", closing: "Thanks." }) };
+    const r = await draftEmail(above("counter"), w);
+    if (!r.ok) throw new Error();
+    expect(r.usedTemplate).toBe(true);
+    expect(r.body).not.toContain("13k");
+  });
+});
+
 describe("one conversation per creator", () => {
   it("every creator email shares one subject", () => {
     for (const kind of ["invite", "counter", "clarify", "reminder", "confirm", "thanks", "polite_no", "holding", "decision"] as const)

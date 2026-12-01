@@ -80,6 +80,27 @@ function factsFor(i: DraftInput): string {
       `Creator asked for: ${i.creatorRequest ?? ""}`, `Current offer: ${v.fee === null ? "-" : money(v.fee)}`,
     ].join("\n");
   }
+  if (i.kind === "counter") {
+    // The creator asked for more than the approved max: state our maximum budget plainly, with what it covers.
+    return [
+      "OUR MAXIMUM BUDGET",
+      ...i.invites.map((v) => [
+        `Invite ${v.inviteId}: ${v.campaign}`,
+        `Deliverables: ${v.deliverables}`,
+        `Post by: ${niceDate(v.postDeadline)}`,
+        `Our maximum budget: ${money(v.fee ?? 0)}`,
+      ].join("\n")),
+      i.invites.length > 1 ? "These are the highest fees we can offer for these deliverables." : "This is the highest fee we can offer for these deliverables.",
+    ].join("\n\n");
+  }
+  if (i.kind === "polite_no") {
+    // Still above the max after our counter: close politely, restating what we could offer.
+    return i.invites.map((v) => [
+      `Invite ${v.inviteId}: ${v.campaign}`,
+      `Deliverables: ${v.deliverables}`,
+      `Our maximum budget was: ${money(v.max)}`,
+    ].join("\n")).join("\n\n");
+  }
   if (i.kind === "confirm") {
     const terms = i.invites.map((v) => [
       `Invite ${v.inviteId}: ${v.campaign}`,
@@ -111,7 +132,10 @@ function factsFor(i: DraftInput): string {
 
 const TEMPLATES: Record<DraftKind, Wording> = {
   invite: { opening: "We would love to work with you on a Glowleaf collaboration. Here are the details.", closing: "Please reply to this email to let us know if this works for you." },
-  counter: { opening: "Thank you for getting back to us. This is the best we can offer for this collaboration.", closing: "Please let us know if this works for you." },
+  counter: {
+    opening: "Thank you for getting back to us and sharing your rate. We really like your work and would love to have you on this campaign. We have looked at our budget carefully, and below is the most we can offer for this collaboration.",
+    closing: "If this works for you, just reply to this email and we will confirm everything straight away. We are really looking forward to working with you.",
+  },
   clarify: { opening: "Thanks for your reply. We were not completely sure what you meant.", closing: "Could you tell us in a line whether you would like to go ahead, and at what fee?" },
   reminder: { opening: "A gentle reminder about our collaboration offer.", closing: "Please reply when you can and let us know what you think." },
   confirm: {
@@ -119,7 +143,10 @@ const TEMPLATES: Record<DraftKind, Wording> = {
     closing: "We are really looking forward to working with you and seeing what you create. If anything is unclear, or if anything changes on your side, just reply to this email and we will sort it out.",
   },
   thanks: { opening: "Thank you for letting us know. We understand.", closing: "We hope to work together another time." },
-  polite_no: { opening: "Thank you for considering this. Unfortunately we cannot go beyond our last offer.", closing: "We appreciate your time and hope to work together another time." },
+  polite_no: {
+    opening: "Thank you for considering our offer and for being open with us about your rate. Unfortunately our budget for this campaign is fixed, and we cannot go beyond the amount below.",
+    closing: "We really appreciate your time and would love to work with you on a future campaign.",
+  },
   holding: { opening: "Thank you for your reply. We have noted your request and passed it to our team.", closing: "We will get back to you soon." },
   escalation: { opening: "A creator has asked for something outside the brief. Please decide how to reply.", closing: "You can decide in the app." },
   summary: { opening: "All invitations are now closed or accounted for. Final status of each:", closing: "" },
@@ -259,7 +286,17 @@ export async function draftEmail(i: DraftInput, writer: Writer | null, strict = 
           "Opening (2 sentences): sound warm, professional and decisive, like we thought it through and are glad to go ahead; say a summary of what we agreed follows. " +
           "Closing (1-2 sentences): say we look forward to working with them, and that they can reply to this email with any questions. " +
           "The agreed terms, payment terms and next steps are added by the app; do not restate them or mention any number or date."
-        : undefined;
+        : i.kind === "counter"
+          ? "The creator asked for more than our budget allows. Opening (2-3 sentences): thank them for sharing their rate and respect it without repeating it, " +
+            "say we really like their work and would love to have them on the campaign, and say that below is the most we can offer for these deliverables " +
+            "(the app adds our maximum budget, the deliverables and the posting date; do not mention any number or date). " +
+            "Closing (1-2 sentences): if it works for them, they can simply reply to confirm; say we are looking forward to working with them. " +
+            "Do not apologise excessively and do not promise anything else."
+          : i.kind === "polite_no"
+            ? "After our best offer the creator still wants more than our budget. Opening (2 sentences): thank them warmly for their time and honesty, " +
+              "and say kindly that our budget for this campaign is fixed and we cannot go beyond the amount shown below (the app adds it; do not mention any number). " +
+              "Closing (1 sentence): we would love to work together on a future campaign. Do not leave the door open on this campaign's fee."
+            : undefined;
     const w = parseWording(
       await writer.write({
         kind: i.kind, audience: isManager(i.kind) ? "manager" : "creator", creatorName: i.creatorName,
