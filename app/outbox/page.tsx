@@ -3,7 +3,7 @@ import { dbProblem, outbox } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
 
-const STATE: Record<string, string> = { sent: "Sent", failed: "Failed", pending_review: "Waiting for review", queued: "Sending" };
+const STATE: Record<string, string> = { sent: "Sent", failed: "Failed", pending_review: "Waiting for review", queued: "Sending", discarded: "Not sent (deleted)" };
 
 export default async function Outbox({ searchParams }: { searchParams: Promise<{ campaign?: string }> }) {
   const cid = Number((await searchParams).campaign);

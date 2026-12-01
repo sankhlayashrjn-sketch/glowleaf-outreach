@@ -123,6 +123,9 @@ code, .mono { font-family: var(--font-mono), ui-monospace, monospace; font-size:
 .btn.ghost { background: transparent; }
 .btn.danger { color: var(--red); border-color: rgba(236, 109, 100, 0.3); background: var(--red-soft); }
 .btn.sm { min-height: 36px; padding: 0 14px; font-size: 13px; }
+.btn.danger-text { color: var(--red); border-color: transparent; }
+.btn.danger-text:hover { background: var(--red-soft); }
+.chip.discarded { color: var(--muted); background: var(--surface-3); text-decoration: line-through; }
 
 label.field { display: block; font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 14px; }
 label.field > span { display: block; margin-bottom: 6px; }

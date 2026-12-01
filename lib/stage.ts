@@ -27,6 +27,8 @@ export function stageOf(
     return { text: `${cap(WHAT[last.kind] ?? last.kind)} drafted, waiting for your review`, tone: "action", link: { href: `/review#email-${last.id}`, label: "Review & send" } };
   if (last?.state === "failed")
     return { text: `The ${WHAT[last.kind] ?? last.kind} failed to send`, tone: "problem", link: outbox };
+  if (last?.state === "discarded")
+    return { text: `You deleted the ${WHAT[last.kind] ?? last.kind} draft, so it was not sent${i.status === "DECLINED" ? "; closed as declined" : ""}`, tone: "done", link: outbox };
 
   switch (i.status) {
     case "ESCALATED":

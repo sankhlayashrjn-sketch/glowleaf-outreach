@@ -11,6 +11,9 @@ export function ReviewItem({ e, i }: { e: Email; i: number }) {
   const [notes, setNotes] = useState("");
   const [remember, setRemember] = useState(false);
   const [redrafting, setRedrafting] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  // drafts the creator is meant to answer: deleting one closes the invite as Declined
+  const closesInvite = ["invite", "counter", "clarify", "decision"].includes(e.kind);
 
   return (
     <article id={`email-${e.id}`} className="card anchor" style={{ animation: "rise 520ms var(--ease) both", animationDelay: `${i * 50}ms` }}>
@@ -52,7 +55,26 @@ export function ReviewItem({ e, i }: { e: Email; i: number }) {
           <button className="btn" onClick={() => setRedrafting(true)}>Redraft with notes</button>
         )}
         <label className="check"><input type="checkbox" checked={remember} onChange={(x) => setRemember(x.target.checked)} /> Remember this</label>
+        {!deleting && <button className="btn ghost danger-text" style={{ marginLeft: "auto" }} onClick={() => setDeleting(true)}>Delete, don&apos;t send</button>}
       </div>
+      {deleting && (
+        <div className="alert err toast" role="alertdialog" aria-label="Delete this draft?">
+          <strong>Delete this draft?</strong> It won&apos;t be sent and stays in the Outbox marked &ldquo;Not sent&rdquo;.{" "}
+          {closesInvite
+            ? <>The creator can&apos;t reply to an email they never got, so <b>{e.invite_id?.split(",").join(" and ")} will be closed as Declined</b>.</>
+            : <>The invite&apos;s status stays as it is.</>}
+          <div className="row-actions">
+            <button className="btn danger" disabled={busy}
+              onClick={() => run(() => call(`/api/review/${e.id}/discard`), (r) => {
+                const closed = (r.closed as string[]) ?? [];
+                return closed.length ? `Deleted. ${closed.join(", ")} closed as Declined.` : "Deleted. Nothing was sent.";
+              })}>
+              Yes, delete it
+            </button>
+            <button className="btn ghost" onClick={() => setDeleting(false)}>Keep it</button>
+          </div>
+        </div>
+      )}
       <Feedback error={error} note={note} />
     </article>
   );

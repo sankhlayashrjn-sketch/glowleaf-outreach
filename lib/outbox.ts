@@ -2,7 +2,7 @@
 import { Resend } from "resend";
 
 export type Mode = "auto" | "review";
-export type EmailState = "queued" | "pending_review" | "sent" | "failed";
+export type EmailState = "queued" | "pending_review" | "sent" | "failed" | "discarded"; // discarded: manager chose not to send
 
 export type EmailRow = {
   id: number; campaignId: number | null; inviteId: string | null; kind: string; mode: Mode;

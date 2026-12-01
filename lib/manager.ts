@@ -127,6 +127,38 @@ export async function reviewQueue() {
 }
 
 /** The manager presses Send, optionally after editing. "Remember this" turns the edit into a lesson. */
+/** Emails the creator is meant to answer: without them the invite can never move on. */
+const WAITING_KINDS = ["invite", "counter", "clarify", "decision"];
+
+/**
+ * The manager chooses not to send a draft. The email is kept, marked "discarded" (records are never erased).
+ * If the creator was meant to answer it, the invite is closed as DECLINED (manager's decision, 2026-12-01),
+ * so the campaign can still finish and send its summary.
+ */
+export async function discardFromReview(deps: Deps, o: { emailId: number; editor?: string }): Promise<Result> {
+  const editor = o.editor ?? "manager";
+  const row = await deps.store.getEmail(o.emailId);
+  if (!row) return { ok: false, error: "Email not found.", status: 404 };
+  if (row.state !== "pending_review") return { ok: false, error: "This email was already handled.", status: 409 };
+  await deps.store.updateEmail(row.id, { state: "discarded", sendResult: "not sent: deleted by the manager" });
+  await deps.store.audit(editor, "discarded", row.inviteId, `${row.kind}: ${row.subject}`).catch(() => {});
+
+  const closed: string[] = [];
+  if (WAITING_KINDS.includes(row.kind) && row.campaignId && row.inviteId) {
+    const ids = row.inviteId.split(",");
+    for (const inv of await loadInvites(row.campaignId)) {
+      // only invites still waiting on this very email (its clock never started because it was never sent)
+      // (an unsent first invite has no waiting kind recorded yet, so null means "invite")
+      if (!ids.includes(inv.inviteId) || inv.status !== "OPEN" || (inv.waitingKind ?? "invite") !== row.kind || inv.waitingSince) continue;
+      inv.status = "DECLINED"; inv.fee = null; inv.waitingKind = null;
+      await saveInvite(inv); // true duplicates follow
+      await deps.store.audit(editor, "status_change", inv.inviteId, `DECLINED (draft ${row.kind} deleted, not sent)`).catch(() => {});
+      closed.push(inv.inviteId);
+    }
+  }
+  return { ok: true, closed };
+}
+
 export async function sendFromReview(
   deps: Deps, o: { emailId: number; body?: string; remember?: boolean; editor?: string },
 ): Promise<Result> {

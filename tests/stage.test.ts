@@ -35,6 +35,10 @@ describe("stage of an invite", () => {
     const s = stageOf(open(), { id: 3, kind: "counter", state: "failed" }, 2, waits);
     expect(s).toMatchObject({ tone: "problem", text: "The counter offer failed to send", link: { href: "/outbox?campaign=2" } });
   });
+  it("deleted draft → says it was not sent and the invite closed", () => {
+    expect(stageOf(open({ status: "DECLINED" }), { id: 9, kind: "counter", state: "discarded" }, 2, waits).text)
+      .toBe("You deleted the counter offer draft, so it was not sent; closed as declined");
+  });
   it("escalated → needs a decision, jumps to the decision panel", () => {
     expect(stageOf(open({ status: "ESCALATED" }), { id: 4, kind: "holding", state: "sent" }, 2, waits))
       .toMatchObject({ tone: "action", link: { href: "#decide-INV-001", label: "Decide" } });
