@@ -4,6 +4,7 @@ import type { Status } from "./rules";
 export type StageInvite = {
   inviteId: string; status: Status; copyOf: string | null; currentOffer: number;
   waitingKind: "invite" | "counter" | "clarify" | "decision" | null; waitingSince: Date | null; reminderSent: boolean;
+  escalationKind?: "question" | null;
 };
 export type StageEmail = { id: number; kind: string; state: string };
 export type Stage = { text: string; tone: "wait" | "action" | "problem" | "done"; link?: { href: string; label: string } };
@@ -33,7 +34,8 @@ export function stageOf(
 
   switch (i.status) {
     case "ESCALATED":
-      return { text: "Creator asked for something outside the brief; needs your decision", tone: "action", link: { href: `#decide-${i.inviteId}`, label: "Decide" } };
+      return { text: i.escalationKind === "question" ? "Creator asked a question the brief can't answer; needs your answer" : "Creator asked for something outside the brief; needs your decision",
+        tone: "action", link: { href: `#decide-${i.inviteId}`, label: i.escalationKind === "question" ? "Answer" : "Decide" } };
     case "CONFIRMED":
       return { text: last?.kind === "confirm" ? "Deal agreed; confirmation sent" : "Deal agreed", tone: "done", link: outbox };
     case "DECLINED":

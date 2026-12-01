@@ -62,6 +62,7 @@ export function parseReading(raw: unknown): { reading: Reading; note: string } |
 
   const covered = r.extra_terms_covered_by_deliverables === true;
   const aboutCampaign = r.about_campaign === true; // only meaningful for "question"
+  const answerable = r.answerable === true;        // only meaningful for "question"; missing = not answerable, so the manager sees it
   // A requested posting date must be a real calendar date; anything else is ignored (never guessed).
   let requestedPostDate: string | null = null;
   if (typeof r.requested_post_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(r.requested_post_date)) {
@@ -69,7 +70,7 @@ export function parseReading(raw: unknown): { reading: Reading; note: string } |
     if (!Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === r.requested_post_date) requestedPostDate = r.requested_post_date;
   }
   const note = typeof r.note === "string" ? r.note.trim().slice(0, 300) : "";
-  return { reading: { intent, fee, extraTerms, coveredByDeliverables: covered, requestedPostDate, ...(intent === "question" ? { aboutCampaign } : {}) }, note };
+  return { reading: { intent, fee, extraTerms, coveredByDeliverables: covered, requestedPostDate, ...(intent === "question" ? { aboutCampaign, answerable } : {}) }, note };
 }
 
 /** Reads one reply. Gemini error, timeout or junk → unclear (rule 13). Never throws. */

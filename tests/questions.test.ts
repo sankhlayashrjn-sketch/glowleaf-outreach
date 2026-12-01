@@ -4,13 +4,18 @@ import { parseReading } from "@/lib/reader";
 import { decideReply, MAX_QUESTION_REPLIES, newInvite, type Reading } from "@/lib/rules";
 
 const q = (aboutCampaign: boolean, o: Partial<Reading> = {}): Reading =>
-  ({ intent: "question", fee: null, extraTerms: [], coveredByDeliverables: false, aboutCampaign, ...o });
+  ({ intent: "question", fee: null, extraTerms: [], coveredByDeliverables: false, aboutCampaign, answerable: aboutCampaign, ...o });
 
 describe("creator questions (rules)", () => {
   const s = newInvite(10000, 14000);
   it("a question about the campaign → answer with the campaign details; nothing else changes", () => {
     const d = decideReply(s, q(true));
     expect(d).toMatchObject({ status: "OPEN", fee: null, email: { kind: "answer", fee: 10000 }, waitingKind: null, questionsAnswered: 1 });
+  });
+  it("a question about the campaign that the uploaded file can't answer → escalated, no email to the creator", () => {
+    const d = decideReply(s, q(true, { answerable: false }));
+    expect(d).toMatchObject({ status: "ESCALATED", escalate: true, email: null, questionsAnswered: 0 });
+    expect(decideReply(s, q(true, { answerable: undefined })).status).toBe("ESCALATED"); // not sure = the manager sees it
   });
   it("an unrelated question → out-of-scope reply", () => {
     expect(decideReply(s, q(false)).email).toEqual({ kind: "off_topic", fee: 10000 });
@@ -31,6 +36,8 @@ describe("reading a question", () => {
   it("keeps whether it is about the campaign", () => {
     expect(parseReading({ intent: "question", about_campaign: false })?.reading).toMatchObject({ intent: "question", aboutCampaign: false });
     expect(parseReading({ intent: "question", about_campaign: true })?.reading.aboutCampaign).toBe(true);
+    expect(parseReading({ intent: "question", about_campaign: true, answerable: true })?.reading.answerable).toBe(true);
+    expect(parseReading({ intent: "question", about_campaign: true })?.reading.answerable).toBe(false); // missing = not answerable
   });
 });
 

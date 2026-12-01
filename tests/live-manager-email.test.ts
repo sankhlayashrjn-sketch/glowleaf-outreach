@@ -10,7 +10,9 @@ import { neonStore, setMode } from "@/lib/store";
 import { validateUpload } from "@/lib/validate";
 
 const classifier: Classifier = {
-  classify: async (text) => text === "later-and-fee"
+  classify: async (text) => text === "q-duration"
+    ? { intent: "question", about_campaign: true, answerable: false }
+    : text === "later-and-fee"
     ? { intent: "extra_terms", extra_terms: ["other"], fee: 13500, requested_post_date: "2027-07-10" }
     : text === "yes" ? { intent: "accept" } : text === "later"
     ? { intent: "extra_terms", extra_terms: ["other"], requested_post_date: "2027-07-10" }
@@ -23,6 +25,7 @@ const managerReader: ManagerReader = {
     if (text.includes("drafts first")) return { decision: "own", post_date: null, message_to_creator: "We can move the date, as long as we see a draft first.", note: "Own reply." };
     if (text.includes("cut off of 12,000")) return { decision: "approve", post_date: "2027-06-30", max_fee: 12000, message_to_creator: "", note: "Approves 30 June with a 12,000 cap." };
     if (text.includes("cap at 20,000")) return { decision: "approve", post_date: null, max_fee: 20000, message_to_creator: "", note: "Cap above max." };
+    if (text.includes("30 seconds")) return { decision: "own", post_date: null, max_fee: null, message_to_creator: "The reel should be about 30 seconds, with a voice-over.", note: "Answers the duration question." };
     if (text.includes("boom")) throw new Error("Gemini down");
     return { decision: "unclear", post_date: null, message_to_creator: "", note: "Not clear." };
   },
@@ -122,6 +125,17 @@ describe.skipIf(!process.env.DATABASE_URL)("manager decides by replying to the e
     expect((await st("INV-010")).status).toBe("ESCALATED");
     expect(last().subject).toBe("ESCALATION [INV-010]");
     expect(last().text).toContain("above the approved maximum");
+  }, 90000);
+
+  it("a creator's question the file can't answer: the manager's email reply is passed on as the answer", async () => {
+    await processReply(deps, { inviteIds: ["INV-004"], text: "q-duration", campaignId: cid });
+    expect((await st("INV-004")).escalationKind).toBe("question");
+    const note = await managerSays("INV-004", "It should be 30 seconds, with a voice-over please.");
+    expect(note).toContain("Own reply by email");
+    const mail = last();
+    expect(mail.text).toContain("The reel should be about 30 seconds, with a voice-over.");
+    expect(mail.text).toContain("The collaboration details:");
+    expect((await st("INV-004")).status).toBe("OPEN");
   }, 90000);
 
   it("own words are passed on to the creator", async () => {

@@ -66,6 +66,8 @@ Reply as the creator: answer the invite email from the creator's inbox (Gmail co
 ## 7. Questions and archive (0.5 min)
 
 1. Reply `What is the product?` → answered from the uploaded data. `What is the weather?` → "outside the scope of this conversation".
+   Reply `How long should the reel be?` or `Let's connect on a quick call` -> the file can't answer, so the manager gets an
+   escalation and the creator hears nothing yet. The manager replies with the answer (email or app) and it goes to the creator.
 2. On a campaign press **Archive**: it stops and moves to the Archive tab. **Restore** brings it back.
 
 ## 8. Summaries (1 min)

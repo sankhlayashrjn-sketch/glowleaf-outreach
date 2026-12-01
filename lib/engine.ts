@@ -38,6 +38,7 @@ export type Inv = {
   questionsAnswered: number;   // replies already sent to creator questions
   requestedFee: number | null;       // escalation: the fee the creator asked for, if any
   feeCap: number | null;             // the manager's hard cap for this invite (never above the creator's max)
+  escalationKind: "question" | null;  // why it is escalated: a question the file can't answer (else a request)
   requestedPostDate: string | null;  // escalation: the posting date the creator asked for, if any
 };
 export type Cre = { creatorId: string; name: string; email: string; standard: number; max: number; optedOut: boolean };
@@ -57,6 +58,7 @@ const toInv = (r: Row, standard: number): Inv => ({
   questionsAnswered: Number(r.questions_answered ?? 0),
   requestedFee: num(r.requested_fee),
   feeCap: num(r.fee_cap),
+  escalationKind: r.escalation_kind === "question" ? "question" : null,
   requestedPostDate: (r.requested_post_date as string | null) ?? null,
 });
 
@@ -80,7 +82,7 @@ export async function saveInvite(i: Inv): Promise<void> {
   await db`UPDATE invites SET status = ${i.status}, fee = ${i.fee}, current_offer = ${i.currentOffer},
     counter_sent = ${i.counterSent}, clarify_sent = ${i.clarifySent}, reminder_sent = ${i.reminderSent},
     waiting_kind = ${i.waitingKind}, waiting_since = ${i.waitingSince}, approved_note = ${i.approvedNote}, questions_answered = ${i.questionsAnswered},
-    requested_fee = ${i.requestedFee}, fee_cap = ${i.feeCap}, requested_post_date = ${i.requestedPostDate} WHERE campaign_id = ${i.campaignId} AND invite_id = ${i.inviteId}`;
+    requested_fee = ${i.requestedFee}, fee_cap = ${i.feeCap}, escalation_kind = ${i.escalationKind}, requested_post_date = ${i.requestedPostDate} WHERE campaign_id = ${i.campaignId} AND invite_id = ${i.inviteId}`;
   // true duplicates copy the first invite's result
   await db`UPDATE invites SET status = ${i.status}, fee = ${i.fee} WHERE campaign_id = ${i.campaignId} AND copy_of = ${i.inviteId}`;
 }
@@ -289,6 +291,7 @@ export async function processReply(
     if (d.escalate) { // remember exactly what was asked, so the manager's decision reply can act on it
       inv.requestedFee = reading.fee;
       inv.requestedPostDate = reading.requestedPostDate ?? null;
+      inv.escalationKind = reading.intent === "question" ? "question" : null;
     }
     inv.status = d.status; inv.fee = d.fee; inv.currentOffer = d.currentOffer;
     inv.counterSent = d.counterSent; inv.clarifySent = d.clarifySent;
@@ -325,7 +328,7 @@ export async function processReply(
   for (const { inv, c, d } of decided) {
     if (!d.escalate) continue;
     const ask = { requestedFee: inv.requestedFee, requestedPostDate: inv.requestedPostDate, postDeadline: inv.postDeadline,
-      currentOffer: inv.currentOffer, standard: c.standard, max: maxOf(inv, c) };
+      currentOffer: inv.currentOffer, standard: c.standard, max: maxOf(inv, c), isQuestion: inv.escalationKind === "question" };
     const p = await prepare(deps, "escalation", c, [{ inv, fee: inv.currentOffer }], inv.managerEmail, { creatorRequest: text, ask });
     if (p) await dispatch(deps, p).catch(() => {});
   }

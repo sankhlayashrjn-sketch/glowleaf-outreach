@@ -117,7 +117,7 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
                   <div id={`decide-${i.inviteId}`} className="anchor" style={{ gridColumn: "1 / -1" }}>
                     <EscalationDecision campaignId={id} inviteId={i.inviteId} request={r?.body} note={r?.note}
                       outcome={c ? escalationLines({ requestedFee: i.requestedFee, requestedPostDate: i.requestedPostDate, postDeadline: i.postDeadline,
-                        currentOffer: i.currentOffer, standard: c.standard, max: maxOf(i, c) }) : undefined} />
+                        currentOffer: i.currentOffer, standard: c.standard, max: maxOf(i, c), isQuestion: i.escalationKind === "question" }) : undefined} />
                   </div>
                 )}
               </div>

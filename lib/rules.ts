@@ -14,6 +14,7 @@ export type Reading = {
   extraTerms: string[];
   coveredByDeliverables: boolean;
   aboutCampaign?: boolean; // question: about this collaboration (true) or unrelated (false)
+  answerable?: boolean;    // question: fully answerable from the uploaded file (campaign, deliverables, fee, deadline, product)
   requestedPostDate?: string | null; // a different posting date the creator asks for (YYYY-MM-DD)
 };
 
@@ -97,6 +98,9 @@ export function decideReply(s: InviteState, r: Reading): Decision {
   // No status change and no new waiting point, so the reminder / no-response clock keeps running.
   // At most MAX_QUESTION_REPLIES per invite, so the conversation cannot loop forever.
   if (r.intent === "question" && r.extraTerms.length === 0) {
+    // About the campaign but not answerable from the uploaded file (duration, theme, audio, a call...): the manager
+    // answers it (manager's rule, 2026-12-01). Nothing is sent to the creator until then.
+    if (r.aboutCampaign && !r.answerable) return base(s, { status: "ESCALATED", escalate: true, email: null });
     const done = s.questionsAnswered ?? 0;
     if (done >= MAX_QUESTION_REPLIES) return base(s, {});
     return base(s, { email: { kind: r.aboutCampaign ? "answer" : "off_topic", fee: s.currentOffer }, questionsAnswered: done + 1 });

@@ -32,6 +32,20 @@ export async function decideEscalation(
     AND list = 'processed' ORDER BY id DESC LIMIT 1`;
   const request = (last[0]?.body as string | undefined)?.slice(0, 300) ?? "the creator's request";
 
+  // A question the uploaded file couldn't answer: the manager's own words are the answer, sent with the campaign details.
+  if (inv.escalationKind === "question") {
+    if (o.decision !== "own" || !o.text?.trim())
+      return { ok: false, error: "This is a question the brief can't answer. Write your answer in your own words; Approve and Refuse don't apply.", status: 422 };
+    const qp = await prepare(deps, "answer", c, [{ inv, fee: inv.currentOffer }], c.email, { ownText: o.text }, true);
+    if (!qp) return { ok: false, error: "The reply could not be drafted." };
+    if ("blocked" in qp) return { ok: false, error: qp.blocked, status: 422 };
+    inv.status = "OPEN"; inv.waitingKind = "decision"; inv.waitingSince = null; inv.reminderSent = false; inv.escalationKind = null;
+    await saveInvite(inv);
+    await deps.store.audit("manager", "escalation_answer", inv.inviteId, request).catch(() => {});
+    await dispatch(deps, qp);
+    return { ok: true, inviteId: inv.inviteId, status: inv.status };
+  }
+
   // The manager may approve a specific posting date (from their email reply). If it is not the date the creator
   // asked for, it is our firm date: the email must say so, and the creator still has to agree (no instant confirm).
   const firmDate = o.decision === "approve" && !!o.postDate && o.postDate !== inv.requestedPostDate;

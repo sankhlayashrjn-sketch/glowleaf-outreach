@@ -14,6 +14,7 @@ export type ManagerReading = { decision: ManagerDecision; postDate: string | nul
 
 export type ManagerContext = {
   creatorName: string; inviteId: string; asked: string[]; approve: string; refuse: string; postDeadline: string; today: string;
+  question?: string; // set when the creator asked a question the file can't answer: the manager's reply is the answer
 };
 /** Returns the model's raw answer. May throw. Tests use a fake. */
 export interface ManagerReader { read(text: string, ctx: ManagerContext): Promise<unknown> }
@@ -50,6 +51,11 @@ export function keywordReading(text: string): ManagerReading {
   if (short && /\b(approved?|yes|ok(ay)?|go ahead|agreed?|fine|can be extended|sounds good)\b/.test(t))
     return { decision: "approve", postDate: null, maxFee: null, message: "", note: "Read as Approve (simple reading, Agent R unavailable)." };
   return { decision: "unclear", postDate: null, maxFee: null, message: "", note: "Could not tell what was decided." };
+}
+
+async function lastQuestion(campaignId: number, inviteId: string): Promise<string> {
+  const r = await sql()`SELECT body FROM replies WHERE campaign_id = ${campaignId} AND invite_id = ${inviteId} AND list = 'processed' ORDER BY id DESC LIMIT 1`;
+  return ((r[0]?.body as string | undefined) ?? "").slice(0, 600);
 }
 
 /** Tells the manager, in the escalation thread, why their reply was not acted on. */
@@ -101,6 +107,7 @@ export async function handleManagerReply(
       reading = parseManagerReading(await deps.managerReader.read(text, {
         creatorName: c.name, inviteId: o.inviteId, asked: lines.asked, approve: lines.approve, refuse: lines.refuse,
         postDeadline: inv.postDeadline, today: deps.now().toISOString().slice(0, 10),
+        question: ask.isQuestion ? await lastQuestion(o.campaignId, o.inviteId) : undefined,
       })) ?? { decision: "unclear", postDate: null, maxFee: null, message: "", note: "Agent R's reading was not usable." };
     } catch { /* Gemini error: keep the simple reading */ }
   }

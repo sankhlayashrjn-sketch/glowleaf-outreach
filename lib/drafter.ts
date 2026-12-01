@@ -70,6 +70,7 @@ export function subjectFor(i: DraftInput): string {
 export type EscalationAsk = {
   requestedFee: number | null; requestedPostDate: string | null;
   postDeadline: string; currentOffer: number; standard: number; max: number;
+  isQuestion?: boolean; // the creator asked a question the uploaded file can't answer: the manager answers it
 };
 
 /** One line saying what a decision will send. Uses the same rules as the real reply (decisionTerms). */
@@ -83,13 +84,15 @@ function outcome(a: EscalationAsk, d: "approve" | "refuse"): string {
 }
 
 /** Plain-words lines: what the creator asked, and exactly what Approve / Refuse will send. */
-export function escalationLines(a: EscalationAsk): { asked: string[]; approve: string; refuse: string } {
+export function escalationLines(a: EscalationAsk): { asked: string[]; approve: string; refuse: string; isQuestion: boolean } {
   const asked: string[] = [];
+  if (a.isQuestion)
+    return { asked: ["A question about the collaboration that the uploaded file can't answer (see their message)"], approve: "", refuse: "", isQuestion: true };
   if (a.requestedPostDate && a.requestedPostDate !== a.postDeadline)
     asked.push(`A later posting date: ${niceDate(a.requestedPostDate)} (now ${niceDate(a.postDeadline)})`);
   if (a.requestedFee !== null)
     asked.push(`A fee of ${money(a.requestedFee)} (standard ${money(a.standard)}, max ${money(a.max)})${a.requestedFee > a.max ? ", above the max" : ""}`);
-  return { asked, approve: outcome(a, "approve"), refuse: outcome(a, "refuse") };
+  return { asked, approve: outcome(a, "approve"), refuse: outcome(a, "refuse"), isQuestion: false };
 }
 
 /** Agreed payment terms (decided by the manager, 2026-12-01). Code-filled; Agent R cannot change them. */
@@ -131,7 +134,10 @@ function factsFor(i: DraftInput): string {
     if (i.ask) {
       const e = escalationLines(i.ask);
       if (e.asked.length) parts.push(section("What they asked:", [e.asked.map((x) => `• ${x}`).join("\n")]));
-      parts.push(section("What each decision sends:", [[`• Approve: ${e.approve}`, `• Refuse: ${e.refuse}`,
+      if (e.isQuestion) parts.push(
+        "This is not covered by the brief we hold, so we have not answered it. Nothing has been sent to the creator yet.",
+        "How to answer: reply to this email with the answer you want the creator to get, in your own words. We pass it on to them together with the campaign details. You can also answer on the campaign page in the app.");
+      else parts.push(section("What each decision sends:", [[`• Approve: ${e.approve}`, `• Refuse: ${e.refuse}`,
         "• Your own reply: your words, with the current terms."].join("\n")]),
         "Nothing has been sent to the creator yet; they hear back once you decide.",
         "How to decide: reply to this email with Approve or Refuse, or tell us what to say to the creator (for example a different posting date, or a hard limit on the fee). You can also use the buttons on the campaign page in the app.");
@@ -284,10 +290,11 @@ const EXTRA = /exclusiv|ad[\s-]?(usage|reuse|rights)|usage rights|whitelist|free
 const COMMIT = /\b(agree|accept|approve|approved|refuse|decline|declined|reject|cannot do|can't do|unable to|happy to do|yes|sure|of course|no problem)\b/i;
 
 /** Money-like numbers in model-written text: every one must be an allowed fee. */
-function badNumbers(text: string, allowed: number[]): boolean {
+function badNumbers(text: string, allowed: number[], plainOk = false): boolean {
   for (const m of text.matchAll(/(₹|rs\.?|inr)?\s*(\d[\d,]*(?:\.\d+)?)\s*(k\b)?/gi)) {
     const n = Number(m[2].replace(/,/g, "")) * (m[3] ? 1000 : 1);
-    if ((m[1] || m[3] || n >= 100) && !allowed.includes(n)) return true;
+    // plainOk: a manager's answer may state plain numbers ("30 seconds", "1080p"); anything written as money is still checked
+    if ((m[1] || m[3] || (!plainOk && n >= 100)) && !allowed.includes(n)) return true;
   }
   return false;
 }
@@ -306,9 +313,10 @@ export function checkDraft(i: DraftInput, d: { subject: string; body: string }, 
     if (!d.body.includes(factsFor(i))) return "fixed lines changed";
   }
   const written = `${w.opening}\n${w.closing}`;
-  if (badNumbers(written, fees)) return "wording states a fee that is not the decided fee";
-  // A decision reply states the manager's decision, so it may talk about the request. Nothing else may.
-  if (!isManager(i.kind) && i.kind !== "decision" && EXTRA.test(written)) return "wording mentions extra terms";
+  const managerAnswer = i.kind === "answer" && !!i.ownText;
+  if (badNumbers(written, fees, managerAnswer)) return "wording states a fee that is not the decided fee";
+  // A decision reply or the manager's own answer states what the manager decided, so it may talk about the request. Nothing else may.
+  if (!isManager(i.kind) && i.kind !== "decision" && !managerAnswer && EXTRA.test(written)) return "wording mentions extra terms";
   if (i.kind === "holding" && COMMIT.test(written)) return "holding reply must not say yes or no";
   // A firm date we set must never be presented as the creator's own date (manager's rule, 2026-12-01).
   if (i.firmDate && /(date|deadline) (that )?you (asked|requested|wanted|suggested)|(your|the) requested (date|deadline)|aligned|as you (asked|requested)/i.test(written))
@@ -362,9 +370,10 @@ export async function draftEmail(i: DraftInput, writer: Writer | null, strict = 
     const bad = checkNotes(i, i.notes);
     if (bad) return { ok: false, reason: bad };
   }
-  if (i.kind === "decision" && i.decision === "own") {
-    // The manager's own words still pass the same checks (guardrail 16).
-    const w = { opening: (i.ownText ?? "").trim(), closing: TEMPLATES.decision.closing };
+  if ((i.kind === "decision" && i.decision === "own") || (i.kind === "answer" && i.ownText)) {
+    // The manager's own words still pass the same checks (guardrail 16). An "answer" is the manager's answer to a
+    // creator's question, sent together with the campaign details.
+    const w = { opening: (i.ownText ?? "").trim(), closing: i.kind === "answer" ? TEMPLATES.answer.closing : TEMPLATES.decision.closing };
     if (!w.opening) return { ok: false, reason: "Please write the reply." };
     const body = compose(i, w);
     const bad = checkDraft(i, { subject, body }, w);

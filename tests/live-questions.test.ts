@@ -9,7 +9,8 @@ import { neonStore, setMode } from "@/lib/store";
 import { validateUpload } from "@/lib/validate";
 
 const answers: Record<string, unknown> = {
-  "what's the product?": { intent: "question", about_campaign: true },
+  "what's the product?": { intent: "question", about_campaign: true, answerable: true },
+  "how long should the reel be?": { intent: "question", about_campaign: true, answerable: false },
   "recommend a laptop?": { intent: "question", about_campaign: false },
 };
 const sent: { subject: string; text: string }[] = [];
@@ -50,6 +51,32 @@ describe.skipIf(!process.env.DATABASE_URL)("creator questions end to end", () =>
     expect(after.waitingSince?.getTime()).toBe(before.waitingSince?.getTime()); // clock not reset
     expect(await kinds("INV-001")).toEqual(["invite", "answer"]);
   }, 60000);
+
+  it("a question the file can't answer → escalated to the manager; nothing goes to the creator", async () => {
+    await processReply(deps, { inviteIds: ["INV-002"], text: "how long should the reel be?", campaignId: cid });
+    const inv = await st("INV-002");
+    expect([inv.status, inv.escalationKind]).toEqual(["ESCALATED", "question"]);
+    expect(await kinds("INV-002")).toEqual(["invite", "escalation"]);
+    const esc = (await sql()`SELECT body FROM emails WHERE campaign_id = ${cid} AND kind = 'escalation'`)[0].body as string;
+    expect(esc).toContain("how long should the reel be?");
+    expect(esc).toContain("can't answer");
+    expect(esc).toContain("How to answer: reply to this email with the answer");
+    expect(esc).not.toContain("Approve:");
+  }, 60000);
+
+  it("the manager's answer goes to the creator with the campaign details; Approve/Refuse don't apply", async () => {
+    const { decideEscalation } = await import("@/lib/manager");
+    expect(await decideEscalation(deps, { campaignId: cid, inviteId: "INV-002", decision: "approve" })).toMatchObject({ ok: false, status: 422 });
+    expect((await st("INV-002")).status).toBe("ESCALATED");
+    const r = await decideEscalation(deps, { campaignId: cid, inviteId: "INV-002", decision: "own", text: "The reel should be around 30 seconds, with normal audio." });
+    expect(r).toMatchObject({ ok: true, status: "OPEN" });
+    const mail = sent.at(-1)!;
+    expect(mail.subject).toContain("Glowleaf collaboration");
+    expect(mail.text).toContain("The reel should be around 30 seconds, with normal audio.");
+    expect(mail.text).toContain("The collaboration details:");
+    const inv = await st("INV-002");
+    expect([inv.status, inv.escalationKind, inv.waitingKind]).toEqual(["OPEN", null, "decision"]);
+  }, 90000);
 
   it("unrelated question → out-of-scope email in the same thread subject", async () => {
     await processReply(deps, { inviteIds: ["INV-001"], text: "recommend a laptop?", campaignId: cid });

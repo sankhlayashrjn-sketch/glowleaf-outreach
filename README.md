@@ -51,7 +51,8 @@ These parts are filled in by code; Agent R only writes the opening and closing.
 | No | Thank-you, **DECLINED** |
 | "Don't email me again" | Never emailed again, **DECLINED** |
 | Exclusivity, ad reuse, a different posting date, or anything else the brief doesn't cover | `ESCALATION [INV-xxx]` to the manager only (no email to the creator), **ESCALATED** |
-| A question about this campaign | Answered from the uploaded data only (at most 2 per invite) |
+| A question the uploaded file answers ("more details", fee, deliverables, deadline, product) | Answered from the uploaded data only (at most 2 per invite) |
+| A question about this collaboration the file can't answer (duration, theme, audio, a call...) | `ESCALATION [INV-xxx]` to the manager only; the manager's answer is sent to the creator with the campaign details, **ESCALATED** meanwhile |
 | A question about anything else | "Outside the scope of this conversation" |
 | Unclear (or Gemini fails) | Ask once; still unclear, **DECLINED** |
 | Silence | One reminder after `REMINDER_AFTER_MIN`; **NO_RESPONSE** at `NO_RESPONSE_AFTER_MIN` (counted from when the email was sent) |
@@ -60,6 +61,10 @@ Fees never escalate: they follow the rules above. The escalation email and the c
 and exactly what **Approve request / Refuse request** will send; there is also **Write my own reply**. The reply states
 the approved terms (for example the later posting date, and a fee above max offered at max), and the invite continues
 under the same rules.
+
+**Questions the file can't answer** (duration of the reel, theme, shoot style, voice-over, a call request...) are escalated
+the same way, but Approve/Refuse don't apply: the manager replies with the answer in their own words (by email or in the app),
+and it is sent to the creator as written, together with the campaign details.
 
 **Deciding by email.** The manager can also just reply to the `ESCALATION [INV-xxx]` email ("Approved", "No",
 "The posting deadline can be extended", "the 23rd is fine", or conditions to pass on). Agent R reads the reply and the same
