@@ -14,6 +14,25 @@ export type Decision = "approve" | "refuse" | "own";
  * Approve request / Refuse request / Write my own reply. Agent R drafts the reply from the decision,
  * code checks it, and the invite continues under the same fee rules (a deal still needs a clear yes to a fee).
  */
+/**
+ * What the decision reply offers. Approve: a requested later posting date is accepted; a requested fee within
+ * the max is accepted (deal confirmed); a fee above the max gets our maximum budget instead (never above it).
+ * Refuse / own words: the posting date stays; the fee follows the same rules. Pure code; tested.
+ */
+export function decisionTerms(
+  inv: { postDeadline: string; currentOffer: number; requestedFee: number | null; requestedPostDate: string | null },
+  max: number, decision: Decision,
+): { postDeadline: string; fee: number; feeIsMax: boolean; confirmNow: boolean; dateChanged: boolean } {
+  const dateChanged = decision === "approve" && !!inv.requestedPostDate && inv.requestedPostDate !== inv.postDeadline;
+  const postDeadline = dateChanged ? inv.requestedPostDate! : inv.postDeadline;
+  const asked = inv.requestedFee;
+  if (asked !== null && asked > 0) {
+    if (asked > max) return { postDeadline, fee: max, feeIsMax: true, confirmNow: false, dateChanged };
+    return { postDeadline, fee: asked, feeIsMax: false, confirmNow: decision === "approve", dateChanged };
+  }
+  return { postDeadline, fee: inv.currentOffer, feeIsMax: false, confirmNow: false, dateChanged }; // no fee asked: current offer stands
+}
+
 export async function decideEscalation(
   deps: Deps, o: { campaignId: number; inviteId: string; decision: Decision; text?: string },
 ): Promise<Result> {
@@ -30,13 +49,29 @@ export async function decideEscalation(
     AND list = 'processed' ORDER BY id DESC LIMIT 1`;
   const request = (last[0]?.body as string | undefined)?.slice(0, 300) ?? "the creator's request";
 
+  // Work out the real outcome from what the creator asked (saved at escalation), within the fee rules.
+  const t = decisionTerms(inv, c.max, o.decision);
+  const terms = { ...inv, postDeadline: t.postDeadline }; // the email states the approved posting date
+
   // Draft first: if the manager's own words fail the checks, nothing changes.
-  const p = await prepare(deps, "decision", c, [{ inv, fee: inv.currentOffer }], c.email,
-    { decision: o.decision, ownText: o.text }, o.decision === "own");
+  const p = t.confirmNow
+    ? await prepare(deps, "confirm", c, [{ inv: terms, fee: t.fee }], c.email, { creatorProposed: true, approvedChange: t.dateChanged })
+    : await prepare(deps, "decision", c, [{ inv: terms, fee: t.fee }], c.email,
+      { decision: o.decision, ownText: o.text, approvedChange: t.dateChanged, feeIsMax: t.feeIsMax }, o.decision === "own");
   if (!p) return { ok: false, error: "The reply could not be drafted." };
   if ("blocked" in p) return { ok: false, error: p.blocked, status: 422 };
 
-  inv.status = "OPEN"; inv.waitingKind = "decision"; inv.waitingSince = null; inv.reminderSent = false;
+  if (t.dateChanged)
+    await sql()`UPDATE invites SET post_deadline = ${t.postDeadline} WHERE campaign_id = ${o.campaignId} AND invite_id = ${inv.inviteId}`;
+  inv.postDeadline = t.postDeadline;
+  inv.currentOffer = t.fee;
+  if (t.feeIsMax) inv.counterSent = true; // this is our one counter at the max (rule 6)
+  if (t.confirmNow) {
+    // They asked for a fee within the max and we approved their request: that is a clear yes to a fee (rule 4).
+    inv.status = "CONFIRMED"; inv.fee = t.fee; inv.waitingKind = null; inv.waitingSince = null;
+  } else {
+    inv.status = "OPEN"; inv.waitingKind = "decision"; inv.waitingSince = null; inv.reminderSent = false;
+  }
   if (o.decision === "approve") inv.approvedNote = request;
   await saveInvite(inv);
   await deps.store.audit("manager", `escalation_${o.decision}`, inv.inviteId, request).catch(() => {});

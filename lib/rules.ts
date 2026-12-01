@@ -14,6 +14,7 @@ export type Reading = {
   extraTerms: string[];
   coveredByDeliverables: boolean;
   aboutCampaign?: boolean; // question: about this collaboration (true) or unrelated (false)
+  requestedPostDate?: string | null; // a different posting date the creator asks for (YYYY-MM-DD)
 };
 
 export type InviteState = {
@@ -76,6 +77,17 @@ function confirm(s: InviteState, fee: number): Decision {
   return base(s, { status: "CONFIRMED", fee, currentOffer: fee, email: { kind: "confirm", fee } });
 }
 
+/**
+ * A different posting date is a term the brief doesn't cover (rule 10), whatever label the model gave the reply
+ * (it sometimes calls "need till 25 Dec, and 16k" a plain counter). Code makes sure it reaches the manager.
+ * A clear no or a stop request still wins.
+ */
+export function withDateRequest(r: Reading, postDeadline: string): Reading {
+  if (!r.requestedPostDate || r.requestedPostDate === postDeadline) return r;
+  if (r.intent === "decline" || r.intent === "stop") return r;
+  return { ...r, extraTerms: r.extraTerms.length ? r.extraTerms : ["other"], coveredByDeliverables: false };
+}
+
 /** Rules 2-11, 13: what to do with one creator reply on an OPEN invite. */
 export function decideReply(s: InviteState, r: Reading): Decision {
   if (r.intent === "stop") return decline(s, null, true);          // rule 9: never email again
@@ -92,7 +104,8 @@ export function decideReply(s: InviteState, r: Reading): Decision {
 
   // Rule 10: extras the brief doesn't cover → hold + escalate the whole invite (even if a fee is also asked).
   if (r.extraTerms.length > 0 && !r.coveredByDeliverables) {
-    return base(s, { status: "ESCALATED", escalate: true, email: { kind: "holding" } });
+    // No "we are reviewing" email (manager's decision, 2026-12-01): the creator hears back once the manager decides.
+    return base(s, { status: "ESCALATED", escalate: true, email: null });
   }
 
   // A deal needs a clear yes to a specific fee. "Accept" without a fee means the current offer.

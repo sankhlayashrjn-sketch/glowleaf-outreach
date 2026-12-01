@@ -6,6 +6,7 @@ export type ReadContext = {
   deliverables: string;
   currentOffer: number;
   inviteId?: string;                                     // the invite this reading is for
+  postDeadline?: string;                                 // so a requested new date is read in the right year
   thread?: { inviteId: string; deliverables: string }[]; // set when one email covers several invites
 };
 
@@ -61,8 +62,14 @@ export function parseReading(raw: unknown): { reading: Reading; note: string } |
 
   const covered = r.extra_terms_covered_by_deliverables === true;
   const aboutCampaign = r.about_campaign === true; // only meaningful for "question"
+  // A requested posting date must be a real calendar date; anything else is ignored (never guessed).
+  let requestedPostDate: string | null = null;
+  if (typeof r.requested_post_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(r.requested_post_date)) {
+    const d = new Date(r.requested_post_date + "T00:00:00Z");
+    if (!Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === r.requested_post_date) requestedPostDate = r.requested_post_date;
+  }
   const note = typeof r.note === "string" ? r.note.trim().slice(0, 300) : "";
-  return { reading: { intent, fee, extraTerms, coveredByDeliverables: covered, ...(intent === "question" ? { aboutCampaign } : {}) }, note };
+  return { reading: { intent, fee, extraTerms, coveredByDeliverables: covered, requestedPostDate, ...(intent === "question" ? { aboutCampaign } : {}) }, note };
 }
 
 /** Reads one reply. Gemini error, timeout or junk → unclear (rule 13). Never throws. */

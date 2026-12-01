@@ -3,7 +3,7 @@ import { draftEmail, type DraftInput, type DraftKind, type InviteFacts, type Wri
 import { geminiClassifier, geminiLesson, geminiWriter } from "./gemini";
 import { deliver, envFromProcess, resendSender, type Env, type Sender, type Store } from "./outbox";
 import { readReply, stripQuoted, type Classifier } from "./reader";
-import { decideReply, dueAction, firstInvite, type Decision, type EmailKind, type InviteState, type Status } from "./rules";
+import { decideReply, dueAction, firstInvite, withDateRequest, type Decision, type Reading, type EmailKind, type InviteState, type Status } from "./rules";
 import { ensureSchema, sql } from "./schema";
 import { claimPoll, gmailStatus, recentReplies, smartSender } from "./gmail";
 import { getWaits, neonStore, type Waits } from "./store";
@@ -33,6 +33,8 @@ export type Inv = {
   reminderSent: boolean; waitingKind: InviteState["waitingKind"]; waitingSince: Date | null;
   approvedNote: string | null; // extra request the manager approved; counts as covered by the brief from then on
   questionsAnswered: number;   // replies already sent to creator questions
+  requestedFee: number | null;       // escalation: the fee the creator asked for, if any
+  requestedPostDate: string | null;  // escalation: the posting date the creator asked for, if any
 };
 export type Cre = { creatorId: string; name: string; email: string; standard: number; max: number; optedOut: boolean };
 
@@ -49,6 +51,8 @@ const toInv = (r: Row, standard: number): Inv => ({
   waitingSince: r.waiting_since ? new Date(r.waiting_since as string) : null,
   approvedNote: (r.approved_note as string) ?? null,
   questionsAnswered: Number(r.questions_answered ?? 0),
+  requestedFee: num(r.requested_fee),
+  requestedPostDate: (r.requested_post_date as string | null) ?? null,
 });
 
 export async function loadCreators(campaignId: number): Promise<Map<string, Cre>> {
@@ -61,7 +65,8 @@ export async function loadCreators(campaignId: number): Promise<Map<string, Cre>
 
 export async function loadInvites(campaignId: number): Promise<Inv[]> {
   const cres = await loadCreators(campaignId);
-  const rows = await sql()`SELECT *, post_deadline::text AS post_deadline FROM invites WHERE campaign_id = ${campaignId} ORDER BY position`;
+  const rows = await sql()`SELECT *, post_deadline::text AS post_deadline, requested_post_date::text AS requested_post_date
+    FROM invites WHERE campaign_id = ${campaignId} ORDER BY position`;
   return rows.map((r) => toInv(r, cres.get(r.creator_id as string)?.standard ?? 0));
 }
 
@@ -69,7 +74,8 @@ export async function saveInvite(i: Inv): Promise<void> {
   const db = sql();
   await db`UPDATE invites SET status = ${i.status}, fee = ${i.fee}, current_offer = ${i.currentOffer},
     counter_sent = ${i.counterSent}, clarify_sent = ${i.clarifySent}, reminder_sent = ${i.reminderSent},
-    waiting_kind = ${i.waitingKind}, waiting_since = ${i.waitingSince}, approved_note = ${i.approvedNote}, questions_answered = ${i.questionsAnswered} WHERE campaign_id = ${i.campaignId} AND invite_id = ${i.inviteId}`;
+    waiting_kind = ${i.waitingKind}, waiting_since = ${i.waitingSince}, approved_note = ${i.approvedNote}, questions_answered = ${i.questionsAnswered},
+    requested_fee = ${i.requestedFee}, requested_post_date = ${i.requestedPostDate} WHERE campaign_id = ${i.campaignId} AND invite_id = ${i.inviteId}`;
   // true duplicates copy the first invite's result
   await db`UPDATE invites SET status = ${i.status}, fee = ${i.fee} WHERE campaign_id = ${i.campaignId} AND copy_of = ${i.inviteId}`;
 }
@@ -116,7 +122,7 @@ async function threadTagsFor(campaignId: number, creatorId: string): Promise<str
 /** Agent R drafts (code checks it). Returns null if the draft is blocked; with `strict`, the reason. */
 export async function prepare(
   deps: Deps, kind: DraftKind, c: Cre, items: Item[], to: string,
-  extra: Partial<Pick<DraftInput, "creatorRequest" | "decision" | "ownText" | "creatorProposed">> = {}, strict = false,
+  extra: Partial<Pick<DraftInput, "creatorRequest" | "decision" | "ownText" | "creatorProposed" | "approvedChange" | "feeIsMax">> = {}, strict = false,
 ): Promise<Prepared | { blocked: string } | null> {
   const input: DraftInput = {
     kind, creatorName: c.name, optedOut: isManagerKind(kind) ? false : c.optedOut,
@@ -257,18 +263,23 @@ export async function processReply(
   }
 
   // Open invites: rules decide. Read each invite separately (several can share one email).
-  const decided: { inv: Inv; c: Cre; d: Decision; offered: number }[] = [];
+  const decided: { inv: Inv; c: Cre; d: Decision; offered: number; reading: Reading }[] = [];
   const thread = open.length > 1 ? open.map((i) => ({ inviteId: i.inviteId, deliverables: i.deliverables })) : undefined;
   for (const inv of open) {
     const c = cres.get(inv.creatorId)!;
-    const rd = await readReply(deps.classifier, text, { deliverables: briefOf(inv), currentOffer: inv.currentOffer, inviteId: inv.inviteId, thread });
-    const d = decideReply(toState(inv, c), rd.reading);
-    decided.push({ inv, c, d, offered: inv.currentOffer }); // the offer on the table before this reply
+    const rd = await readReply(deps.classifier, text, { deliverables: briefOf(inv), currentOffer: inv.currentOffer, inviteId: inv.inviteId, thread, postDeadline: inv.postDeadline });
+    const reading = withDateRequest(rd.reading, inv.postDeadline); // a new posting date always goes to the manager
+    const d = decideReply(toState(inv, c), reading);
+    decided.push({ inv, c, d, offered: inv.currentOffer, reading }); // the offer on the table before this reply
     await storeReply(campaignId, inv.inviteId, "processed", text, rd.note, at, key ? `${key}:${inv.inviteId}` : null);
   }
 
   // Save every decision first, then send.
-  for (const { inv, c, d } of decided) {
+  for (const { inv, c, d, reading } of decided) {
+    if (d.escalate) { // remember exactly what was asked, so the manager's decision reply can act on it
+      inv.requestedFee = reading.fee;
+      inv.requestedPostDate = reading.requestedPostDate ?? null;
+    }
     inv.status = d.status; inv.fee = d.fee; inv.currentOffer = d.currentOffer;
     inv.counterSent = d.counterSent; inv.clarifySent = d.clarifySent;
     inv.questionsAnswered = d.questionsAnswered;
@@ -300,7 +311,7 @@ export async function processReply(
     const p = await prepare(deps, kind, g.c, g.items, g.c.email, kind === "confirm" ? { creatorProposed: g.proposed } : {});
     if (p) await dispatch(deps, p).catch(() => {});
   }
-  // Escalations: tell the manager (the creator already got a holding reply above).
+  // Escalations: tell the manager. The creator hears back once the manager decides.
   for (const { inv, c, d } of decided) {
     if (!d.escalate) continue;
     const p = await prepare(deps, "escalation", c, [{ inv, fee: inv.currentOffer }], inv.managerEmail, { creatorRequest: text });

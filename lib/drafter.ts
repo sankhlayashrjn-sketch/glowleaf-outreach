@@ -30,6 +30,8 @@ export type DraftInput = {
   notes?: string;                // redraft: the manager's notes (wording only)
   threadTags?: string[];         // creator emails: every invite ID of this creator's thread, so all emails share one subject
   creatorProposed?: boolean;     // confirm: the agreed fee is the one the creator asked for
+  approvedChange?: boolean;      // decision / confirm: the creator's later posting date was approved
+  feeIsMax?: boolean;            // decision: the creator asked above the max, so we offer the max
 };
 
 export type Wording = { opening: string; closing: string };
@@ -91,6 +93,19 @@ function factsFor(i: DraftInput): string {
         `Our maximum budget: ${money(v.fee ?? 0)}`,
       ].join("\n")),
       i.invites.length > 1 ? "These are the highest fees we can offer for these deliverables." : "This is the highest fee we can offer for these deliverables.",
+    ].join("\n\n");
+  }
+  if (i.kind === "decision") {
+    // The terms that now apply after the manager's decision: approved posting date and the fee the rules allow.
+    return [
+      i.decision === "approve" ? "UPDATED TERMS" : "OUR OFFER",
+      ...i.invites.map((v) => [
+        `Invite ${v.inviteId}: ${v.campaign}`,
+        `Deliverables: ${v.deliverables}`,
+        `Post by: ${niceDate(v.postDeadline)}${i.approvedChange ? " (the later date you asked for)" : ""}`,
+        i.feeIsMax ? `Our maximum budget: ${money(v.fee ?? 0)}` : `Fee: ${money(v.fee ?? 0)}`,
+      ].join("\n")),
+      ...(i.feeIsMax ? ["This is the highest fee we can offer for these deliverables."] : []),
     ].join("\n\n");
   }
   if (i.kind === "answer" || i.kind === "off_topic") {
@@ -180,11 +195,23 @@ const DECISION_OPENING = {
 };
 
 function templateFor(i: DraftInput): Wording {
-  if (i.kind === "decision" && i.decision && i.decision !== "own")
-    return { opening: DECISION_OPENING[i.decision], closing: TEMPLATES.decision.closing };
+  if (i.kind === "decision" && i.decision && i.decision !== "own") {
+    const closing = "If this works for you, just reply to confirm and we will finalise everything straight away.";
+    if (i.decision === "approve") {
+      const date = i.approvedChange ? "We are happy to move the posting date to the later date you asked for. " : "We are able to accommodate your request. ";
+      const fee = i.feeIsMax
+        ? "On the fee, we have looked at our budget carefully, and the most we can offer for these deliverables is below."
+        : "Here are the updated terms.";
+      return { opening: `Thank you for your patience while we looked at your request. ${date}${fee}`, closing };
+    }
+    const fee = i.feeIsMax ? " On the fee, the most we can offer for these deliverables is below." : "";
+    return { opening: `${DECISION_OPENING.refuse}${fee}`, closing };
+  }
   if (i.kind === "confirm" && i.creatorProposed)
     return {
-      opening: "Thank you for coming back to us with your proposal. We have reviewed it and are happy to go ahead on your terms. Here is a summary of everything we have agreed, so we are both on the same page.",
+      opening: i.approvedChange
+        ? "Thank you for your patience while we looked at your request. We are happy to go ahead on your terms, including the later posting date you asked for. Here is a summary of everything we have agreed, so we are both on the same page."
+        : "Thank you for coming back to us with your proposal. We have reviewed it and are happy to go ahead on your terms. Here is a summary of everything we have agreed, so we are both on the same page.",
       closing: TEMPLATES.confirm.closing,
     };
   return TEMPLATES[i.kind];
@@ -300,9 +327,14 @@ export async function draftEmail(i: DraftInput, writer: Writer | null, strict = 
   if (!writer) return strict ? { ok: false, reason: "Agent R is not available (Gemini is not set up)." } : useTemplate();
   try {
     const context = i.kind === "decision"
-      ? `The manager ${i.decision === "approve" ? "APPROVED" : "REFUSED"} the creator's extra request. State that decision kindly. Do not mention any fee. In the closing, ask them to reply to confirm they are happy to go ahead at the fee shown.`
+      ? `The manager ${i.decision === "approve" ? "APPROVED" : "REFUSED"} the creator's request. ` +
+        (i.decision === "approve" && i.approvedChange ? "Say clearly that we are happy to move the posting date to the later date they asked for. " : "") +
+        (i.decision === "refuse" ? "Say kindly that we cannot change the terms they asked about, but would still love to work with them. " : "") +
+        (i.feeIsMax ? "Their fee is above our budget: say respectfully that below is the most we can offer for these deliverables. " : "Say the updated terms follow below. ") +
+        "Do not mention any number or date (the app adds them). In the closing, ask them to reply to confirm and we will finalise everything."
       : i.kind === "confirm"
         ? `This confirms the deal. ${i.creatorProposed ? "The creator proposed a different fee and we have reviewed it and are happy to go ahead with their proposal." : "The creator accepted our offer."} ` +
+          (i.approvedChange ? "We also approved the later posting date they asked for; say so. " : "") +
           "Opening (2 sentences): sound warm, professional and decisive, like we thought it through and are glad to go ahead; say a summary of what we agreed follows. " +
           "Closing (1-2 sentences): say we look forward to working with them, and that they can reply to this email with any questions. " +
           "The agreed terms, payment terms and next steps are added by the app; do not restate them or mention any number or date."

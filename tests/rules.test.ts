@@ -83,11 +83,11 @@ describe("no / stop", () => {
 });
 
 describe("extra terms", () => {
-  it("exclusivity → holding reply + escalate", () => {
+  it("exclusivity → escalate, and no \"under review\" email to the creator", () => {
     const d = decideReply(fresh(), read({ intent: "extra_terms", extraTerms: ["exclusivity"] }));
     expect(d.status).toBe("ESCALATED");
     expect(d.escalate).toBe(true);
-    expect(d.email?.kind).toBe("holding");
+    expect(d.email).toBeNull(); // the creator hears back once the manager decides
   });
   it("any other request (e.g. free products) escalates too", () => {
     expect(decideReply(fresh(), read({ intent: "extra_terms", extraTerms: ["other"] })).status).toBe("ESCALATED");

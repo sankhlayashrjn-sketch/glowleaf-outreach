@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { geminiClassifier, geminiWriter } from "@/lib/gemini";
 import { readReply } from "@/lib/reader";
+import { decideReply, newInvite, withDateRequest } from "@/lib/rules";
 import { draftEmail } from "@/lib/drafter";
 
 const ctx = { deliverables: "1 Reel and 2 Stories", currentOffer: 10000 };
@@ -19,6 +20,15 @@ describe.skipIf(!process.env.GEMINI_API_KEY || !process.env.GEMINI_MODEL)("live 
     const r = (await read("I can do it if you give me exclusivity for the category.")).reading;
     expect(r.intent).toBe("extra_terms");
     expect(r.extraTerms).toContain("exclusivity");
+  });
+  it("Yash's real reply: new posting date and fee are both read", async () => {
+    const r = (await readReply(geminiClassifier(),
+      "Yes, I am interested. However I won't be able to do it by 20 December, I would need till 25th December.\nAlso the fees I am looking at for such deliverable is around 16,000.\n\nThanks",
+      { deliverables: "2 Reel & 2 stories", currentOffer: 12000, postDeadline: "2026-12-20" })).reading;
+    // The label can vary (extra_terms or counter); what matters is the fee and the date, and that code escalates it.
+    expect(r.fee).toBe(16000);
+    expect(r.requestedPostDate).toBe("2026-12-25");
+    expect(decideReply(newInvite(12000, 15000), withDateRequest(r, "2026-12-20")).status).toBe("ESCALATED");
   });
   it("a question about the campaign", async () => {
     const r = (await read("Which product is this for, and by when do I need to post?")).reading;

@@ -97,7 +97,7 @@ describe.skipIf(!process.env.DATABASE_URL)("live engine", () => {
   it("exclusivity → holding reply to the creator and ESCALATION to the manager", async () => {
     await reply("INV-005", "excl");
     expect((await status("INV-005")).status).toBe("ESCALATED");
-    expect(await mails("INV-005", "holding")).toHaveLength(1);
+    expect(await mails("INV-005", "holding")).toHaveLength(0); // no "under review" email any more
     const esc = mailFor("ESCALATION [INV-005]");
     expect(esc).toHaveLength(1);
     expect(esc[0].text).toContain("Meera Nair");

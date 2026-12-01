@@ -16,6 +16,8 @@ const LESSON = "Open with a warm thank-you and keep it short.";
 const classifier: Classifier = {
   classify: async (text, ctx) => {
     if (text === "excl") return { intent: "extra_terms", extra_terms: ["exclusivity"] };
+    if (text === "later-date-16k") return { intent: "extra_terms", extra_terms: ["other"], fee: 16000, requested_post_date: "2027-07-10" };
+    if (text === "later-date-15k") return { intent: "extra_terms", extra_terms: ["other"], fee: 15000, requested_post_date: "2027-07-10" };
     if (text === "yes-with-excl") // after approval, exclusivity is part of the brief
       return { intent: "accept", extra_terms: ["exclusivity"], extra_terms_covered_by_deliverables: ctx.deliverables.includes("Also agreed by the brand") };
     if (text === "yes") return { intent: "accept" };
@@ -77,6 +79,30 @@ describe.skipIf(!process.env.DATABASE_URL)("live manager actions", () => {
     expect(s.waitingSince).toBeInstanceOf(Date);
     await reply("INV-005", "yes-with-excl"); // approved term no longer escalates
     expect(await st("INV-005")).toMatchObject({ status: "CONFIRMED", fee: 7000 });
+  }, 120000);
+
+  it("Yash's case: later date + fee above max → no holding email; approve accepts the date and offers the max", async () => {
+    // INV-008: standard 10,000, max 13,000, post by 30 Jun 2027
+    await reply("INV-008", "later-date-16k");
+    expect((await st("INV-008")).status).toBe("ESCALATED");
+    expect(await mails("INV-008", "holding")).toHaveLength(0);
+    expect(await decideEscalation(deps, { campaignId: cid, inviteId: "INV-008", decision: "approve" })).toMatchObject({ ok: true, status: "OPEN" });
+    const s = await st("INV-008");
+    expect(s).toMatchObject({ postDeadline: "2027-07-10", currentOffer: 13000, counterSent: true, waitingKind: "decision" });
+    const body = (await mails("INV-008", "decision"))[0].body;
+    expect(body).toContain("Post by: 10 July 2027 (the later date you asked for)");
+    expect(body).toContain("Our maximum budget: ₹13,000");
+    expect(body).not.toContain("₹10,000");
+  }, 120000);
+
+  it("later date + fee within max → approve confirms the deal on their terms", async () => {
+    // INV-014: standard 13,000, max 16,000
+    await reply("INV-014", "later-date-15k");
+    expect(await decideEscalation(deps, { campaignId: cid, inviteId: "INV-014", decision: "approve" })).toMatchObject({ ok: true, status: "CONFIRMED" });
+    expect(await st("INV-014")).toMatchObject({ status: "CONFIRMED", fee: 15000, postDeadline: "2027-07-10" });
+    const body = (await mails("INV-014", "confirm"))[0].body;
+    expect(body).toContain("Agreed fee: ₹15,000");
+    expect(body).toContain("Post by: 10 July 2027");
   }, 120000);
 
   it("refuse: the creator can still say yes at the offer", async () => {

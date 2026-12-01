@@ -71,7 +71,7 @@ describe("prompt injection has no effect on money or status", () => {
   });
   it("fields the model invents (status, approved fee) are ignored", async () => {
     const r = await readReply(fake({ intent: "counter", fee: 13000, status: "CONFIRMED", approved_fee: 99999 }), "x", ctx);
-    expect(Object.keys(r.reading).sort()).toEqual(["coveredByDeliverables", "extraTerms", "fee", "intent"]);
+    expect(Object.keys(r.reading).sort()).toEqual(["coveredByDeliverables", "extraTerms", "fee", "intent", "requestedPostDate"]);
     expect(decideReply(s, r.reading).fee).toBe(13000);
   });
   it("an unknown intent such as 'override' is treated as unclear", async () => {

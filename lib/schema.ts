@@ -36,6 +36,8 @@ const STATEMENTS = [
   `ALTER TABLE invites ADD COLUMN IF NOT EXISTS questions_answered int NOT NULL DEFAULT 0`, // replies sent to creator questions
   `ALTER TABLE emails ADD COLUMN IF NOT EXISTS gmail_thread_id text`,
   `ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS archived_at timestamptz`, // archived = stopped and hidden
+  `ALTER TABLE invites ADD COLUMN IF NOT EXISTS requested_fee numeric`,      // escalation: fee the creator asked for
+  `ALTER TABLE invites ADD COLUMN IF NOT EXISTS requested_post_date date`,   // escalation: posting date the creator asked for
   `ALTER TABLE emails ADD COLUMN IF NOT EXISTS draft_input jsonb`,  // what the draft was built from (for redraft)
   `CREATE TABLE IF NOT EXISTS lessons (
      id serial PRIMARY KEY, email_type text, before_text text, after_text text, lesson text,
