@@ -106,11 +106,12 @@ async function main() {
 
     ob = (await j(`/api/campaigns/${cid}/outbox`)).body.emails;
     const subj = (s) => ob.filter((m) => m.subject.includes(s));
+    const of = (id, kind) => ob.filter((m) => m.kind === kind && m.inviteIds.includes(id)); // creator emails share one subject
     check(subj("Creator outreach summary").length === 1, `summary sent exactly once (got ${subj("Creator outreach summary").length})`);
-    check(subj("[INV-006] Reminder").length === 1, "one reminder for INV-006");
-    check(subj("[INV-007] Reminder").length === 1, "one reminder for INV-007 (after the counter)");
-    check(subj("[INV-005] Quick question").length === 1, "one clarification for INV-005");
-    check(subj("[INV-003] Our best offer").length === 1 && subj("[INV-004] Our best offer").length === 1, "one counter each for INV-003/004");
+    check(of("INV-006", "reminder").length === 1, "one reminder for INV-006");
+    check(of("INV-007", "reminder").length === 1, "one reminder for INV-007 (after the counter)");
+    check(of("INV-005", "clarify").length === 1, "one clarification for INV-005");
+    check(of("INV-003", "counter").length === 1 && of("INV-004", "counter").length === 1, "one counter each for INV-003/004");
     check(subj("[INV-010]").length === 1, "nothing sent to INV-010 after opting out");
     check(subj("ESCALATION [INV-008]").length === 1 && subj("ESCALATION [INV-009]").length === 1, "escalation emails to the manager");
     check(ob.every((m) => m.state === "sent"), "every email sent (no failures)");

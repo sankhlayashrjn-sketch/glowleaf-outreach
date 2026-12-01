@@ -20,16 +20,18 @@ export interface Store {
   getEmail(id: number): Promise<EmailRow | null>;
   updateEmail(id: number, patch: Partial<Omit<EmailRow, "id">>): Promise<void>;
   audit(actor: string, action: string, inviteId: string | null, detail: string): Promise<void>;
+  /** Gmail thread of an earlier sent email with this subject in this campaign, so a follow-up joins it. */
+  findThread?(campaignId: number | null, subject: string): Promise<string | null>;
 }
 
-export type SendMsg = { from: string; to: string; subject: string; text: string; replyTo: string };
+export type SendMsg = { from: string; to: string; subject: string; text: string; replyTo: string; threadId?: string };
 export interface Sender {
   send(m: SendMsg): Promise<{ ok: boolean; error?: string; threadId?: string }>;
 }
 
 export function resendSender(): Sender {
   return {
-    async send(m) {
+    async send({ threadId: _gmailOnly, ...m }) {
       const { error } = await new Resend(process.env.RESEND_API_KEY).emails.send(m);
       return error ? { ok: false, error: error.message } : { ok: true };
     },
@@ -57,7 +59,8 @@ async function transmit(store: Store, sender: Sender, env: Env, row: EmailRow, a
     if (!to) return await fail(env.real ? "This email has no recipient address, so nothing was sent" : "REDIRECT_ALL_EMAIL_TO is not set, so nothing was sent");
     if (!env.from) return await fail("RESEND_FROM is not set, so nothing was sent");
     const text = env.real ? row.body : `Intended for: ${row.intendedTo}\n\n${row.body}`;
-    const r = await sender.send({ from: env.from, to, subject: row.subject, text, replyTo: env.replyTo ?? "" });
+    const threadId = (await store.findThread?.(row.campaignId, row.subject).catch(() => null)) ?? undefined;
+    const r = await sender.send({ from: env.from, to, subject: row.subject, text, replyTo: env.replyTo ?? "", threadId });
     if (!r.ok) return await fail(r.error ?? "send failed");
     const sentAt = new Date();
     await store.updateEmail(row.id, { state: "sent", sendResult: "sent", sentAt, actualTo: to, threadId: r.threadId ?? null });

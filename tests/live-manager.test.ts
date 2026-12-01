@@ -40,6 +40,9 @@ const deps: Deps = {
 };
 let cid = 0;
 const st = async (id: string) => (await loadInvites(cid)).find((i) => i.inviteId === id)!;
+// Emails of one kind for one invite, from the outbox (all creator emails now share one subject).
+const mails = async (id: string, kind: string) =>
+  (await sql()`SELECT body FROM emails WHERE campaign_id = ${cid} AND kind = ${kind} AND ${id} = ANY(string_to_array(invite_id, ','))`) as { body: string }[];
 const reply = (id: string, text: string) => processReply(deps, { inviteIds: [id], text, campaignId: cid });
 
 describe.skipIf(!process.env.DATABASE_URL)("live manager actions", () => {
@@ -67,8 +70,8 @@ describe.skipIf(!process.env.DATABASE_URL)("live manager actions", () => {
     expect((await st("INV-005")).status).toBe("ESCALATED");
     const r = await decideEscalation(deps, { campaignId: cid, inviteId: "INV-005", decision: "approve" });
     expect(r).toMatchObject({ ok: true, status: "OPEN" });
-    const mail = sent.find((m) => m.subject === "[INV-005] Update on your request");
-    expect(mail?.text).toContain("₹7,000");
+    const mail = (await mails("INV-005", "decision"))[0];
+    expect(mail?.body).toContain("₹7,000");
     const s = await st("INV-005");
     expect(s).toMatchObject({ waitingKind: "decision" });
     expect(s.waitingSince).toBeInstanceOf(Date);

@@ -61,6 +61,12 @@ export const neonStore: Store = {
     await db`UPDATE emails SET body = ${n.body}, subject = ${n.subject}, state = ${n.state}, send_result = ${n.sendResult},
       sent_at = ${n.sentAt}, actual_to = ${n.actualTo}, gmail_thread_id = ${n.threadId ?? null} WHERE id = ${id}`;
   },
+  async findThread(campaignId, subject) {
+    if (campaignId === null) return null;
+    const r = await sql()`SELECT gmail_thread_id FROM emails WHERE campaign_id = ${campaignId} AND subject = ${subject}
+      AND state = 'sent' AND gmail_thread_id IS NOT NULL ORDER BY id DESC LIMIT 1`;
+    return (r[0]?.gmail_thread_id as string | undefined) ?? null;
+  },
   async audit(actor, action, inviteId, detail) {
     await sql()`INSERT INTO audit_log (actor, action, invite_id, detail) VALUES (${actor}, ${action}, ${inviteId}, ${detail})`;
   },

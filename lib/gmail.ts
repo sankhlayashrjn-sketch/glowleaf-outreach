@@ -105,19 +105,31 @@ async function g<T>(path: string, init?: RequestInit): Promise<T> {
 const b64url = (b: Buffer | string) => Buffer.from(b).toString("base64url");
 
 /** RFC 2822 message, UTF-8, base64 body. */
-export function buildMime(m: { from: string; to: string; subject: string; text: string }): string {
+export function buildMime(m: { from: string; to: string; subject: string; text: string; inReplyTo?: string }): string {
   const subject = /^[\x20-\x7e]*$/.test(m.subject) ? m.subject : `=?UTF-8?B?${Buffer.from(m.subject).toString("base64")}?=`;
   const body = Buffer.from(m.text.replace(/\r?\n/g, "\r\n"), "utf8").toString("base64").replace(/(.{76})/g, "$1\r\n");
-  return [`From: ${m.from}`, `To: ${m.to}`, `Subject: ${subject}`, "MIME-Version: 1.0",
+  // In-Reply-To + References make mail apps show a follow-up inside the same conversation.
+  const thread = m.inReplyTo ? [`In-Reply-To: ${m.inReplyTo}`, `References: ${m.inReplyTo}`] : [];
+  return [`From: ${m.from}`, `To: ${m.to}`, `Subject: ${subject}`, ...thread, "MIME-Version: 1.0",
     "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64", "", body].join("\r\n");
+}
+
+/** Message-ID of the newest message in a Gmail thread (the one a follow-up replies to). */
+async function lastMessageId(threadId: string): Promise<string | undefined> {
+  const t = await g<{ messages?: { payload?: Part }[] }>(`/threads/${threadId}?format=metadata&metadataHeaders=Message-ID`);
+  const last = t.messages?.at(-1);
+  return last?.payload?.headers?.find((h) => h.name.toLowerCase() === "message-id")?.value;
 }
 
 export async function sendViaGmail(m: SendMsg): Promise<{ ok: boolean; error?: string; threadId?: string }> {
   try {
     const from = await getSetting("gmail_email");
     if (!from) return { ok: false, error: "Gmail is not connected." };
+    // A follow-up goes into the creator's existing conversation (same subject + reply headers + threadId).
+    const inReplyTo = m.threadId ? await lastMessageId(m.threadId).catch(() => undefined) : undefined;
+    const raw = b64url(buildMime({ from, to: m.to, subject: m.subject, text: m.text, inReplyTo }));
     const r = await g<{ id: string; threadId: string }>("/messages/send", {
-      method: "POST", body: JSON.stringify({ raw: b64url(buildMime({ from, to: m.to, subject: m.subject, text: m.text })) }),
+      method: "POST", body: JSON.stringify(inReplyTo ? { raw, threadId: m.threadId } : { raw }),
     });
     return { ok: true, threadId: r.threadId };
   } catch (e) {

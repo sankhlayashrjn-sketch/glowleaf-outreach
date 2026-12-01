@@ -37,6 +37,10 @@ let cid = 0;
 const reply = (id: string, text: string, extra: Record<string, unknown> = {}) => processReply(deps, { inviteIds: [id], text, campaignId: cid, ...extra });
 const status = async (id: string) => (await loadInvites(cid)).find((i) => i.inviteId === id)!;
 const mailFor = (tag: string) => sentMail.filter((m) => m.subject.includes(tag));
+// Emails of one kind for one invite, from the outbox (all creator emails now share one subject).
+const mails = async (id: string, kind: string) =>
+  (await sql()`SELECT body FROM emails WHERE campaign_id = ${cid} AND kind = ${kind} AND ${id} = ANY(string_to_array(invite_id, ','))`) as { body: string }[];
+
 
 describe.skipIf(!process.env.DATABASE_URL)("live engine", () => {
   beforeAll(async () => {
@@ -77,14 +81,14 @@ describe.skipIf(!process.env.DATABASE_URL)("live engine", () => {
   it("counters once at max, then confirms at max; never above", async () => {
     await reply("INV-003", "ask20");
     expect(await status("INV-003")).toMatchObject({ status: "OPEN", counterSent: true });
-    expect(mailFor("[INV-003] Our best offer")[0].text).toContain("₹15,000");
+    expect((await mails("INV-003", "counter"))[0].body).toContain("₹15,000");
     await reply("INV-003", "yes");
     expect(await status("INV-003")).toMatchObject({ status: "CONFIRMED", fee: 15000 });
   }, 60000);
 
   it("unclear twice → one clarification then DECLINED", async () => {
     await reply("INV-004", "huh");
-    expect(mailFor("[INV-004] Quick question")).toHaveLength(1);
+    expect(await mails("INV-004", "clarify")).toHaveLength(1);
     await reply("INV-004", "huh");
     expect((await status("INV-004")).status).toBe("DECLINED");
     expect(mailFor("[INV-004]").length).toBe(2); // invite + clarify, nothing more
@@ -93,7 +97,7 @@ describe.skipIf(!process.env.DATABASE_URL)("live engine", () => {
   it("exclusivity → holding reply to the creator and ESCALATION to the manager", async () => {
     await reply("INV-005", "excl");
     expect((await status("INV-005")).status).toBe("ESCALATED");
-    expect(mailFor("[INV-005] We have your request")).toHaveLength(1);
+    expect(await mails("INV-005", "holding")).toHaveLength(1);
     const esc = mailFor("ESCALATION [INV-005]");
     expect(esc).toHaveLength(1);
     expect(esc[0].text).toContain("Meera Nair");

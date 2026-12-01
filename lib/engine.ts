@@ -103,14 +103,22 @@ export async function lessonsFor(kind: string): Promise<string[]> {
   } catch { return []; }
 }
 
+/** All invite IDs in this creator's thread (their non-duplicate invites, in file order): the shared subject tags. */
+async function threadTagsFor(campaignId: number, creatorId: string): Promise<string[]> {
+  const r = await sql()`SELECT invite_id FROM invites WHERE campaign_id = ${campaignId} AND creator_id = ${creatorId}
+    AND copy_of IS NULL ORDER BY position`;
+  return r.map((x) => x.invite_id as string);
+}
+
 /** Agent R drafts (code checks it). Returns null if the draft is blocked; with `strict`, the reason. */
 export async function prepare(
   deps: Deps, kind: DraftKind, c: Cre, items: Item[], to: string,
-  extra: Partial<Pick<DraftInput, "creatorRequest" | "decision" | "ownText">> = {}, strict = false,
+  extra: Partial<Pick<DraftInput, "creatorRequest" | "decision" | "ownText" | "creatorProposed">> = {}, strict = false,
 ): Promise<Prepared | { blocked: string } | null> {
   const input: DraftInput = {
     kind, creatorName: c.name, optedOut: isManagerKind(kind) ? false : c.optedOut,
     invites: items.map((it) => facts(it, c)), ...extra,
+    threadTags: isManagerKind(kind) ? undefined : await threadTagsFor(items[0].inv.campaignId, c.creatorId),
   };
   const d = await draftEmail({ ...input, lessons: await lessonsFor(kind) }, deps.writer, strict);
   if (!d.ok) {
@@ -243,13 +251,13 @@ export async function processReply(
   }
 
   // Open invites: rules decide. Read each invite separately (several can share one email).
-  const decided: { inv: Inv; c: Cre; d: Decision }[] = [];
+  const decided: { inv: Inv; c: Cre; d: Decision; offered: number }[] = [];
   const thread = open.length > 1 ? open.map((i) => ({ inviteId: i.inviteId, deliverables: i.deliverables })) : undefined;
   for (const inv of open) {
     const c = cres.get(inv.creatorId)!;
     const rd = await readReply(deps.classifier, text, { deliverables: briefOf(inv), currentOffer: inv.currentOffer, inviteId: inv.inviteId, thread });
     const d = decideReply(toState(inv, c), rd.reading);
-    decided.push({ inv, c, d });
+    decided.push({ inv, c, d, offered: inv.currentOffer }); // the offer on the table before this reply
     await storeReply(campaignId, inv.inviteId, "processed", text, rd.note, at, key ? `${key}:${inv.inviteId}` : null);
   }
 
@@ -269,16 +277,17 @@ export async function processReply(
   }
 
   // One email per kind, listing the invites it applies to.
-  const kinds = new Map<EmailKind, { c: Cre; items: Item[] }>();
-  for (const { inv, c, d } of decided) {
+  const kinds = new Map<EmailKind, { c: Cre; items: Item[]; proposed: boolean }>();
+  for (const { inv, c, d, offered } of decided) {
     const k = emailsByKind(d);
     if (!k) continue;
-    const g = kinds.get(k) ?? { c, items: [] };
+    const g = kinds.get(k) ?? { c, items: [], proposed: false };
     g.items.push({ inv, fee: d.email?.fee ?? null });
+    if (k === "confirm" && d.fee !== offered) g.proposed = true; // we are agreeing to the creator's own fee
     kinds.set(k, g);
   }
   for (const [kind, g] of kinds) {
-    const p = await prepare(deps, kind, g.c, g.items, g.c.email);
+    const p = await prepare(deps, kind, g.c, g.items, g.c.email, kind === "confirm" ? { creatorProposed: g.proposed } : {});
     if (p) await dispatch(deps, p).catch(() => {});
   }
   // Escalations: tell the manager (the creator already got a holding reply above).

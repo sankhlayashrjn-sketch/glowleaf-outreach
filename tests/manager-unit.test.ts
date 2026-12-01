@@ -48,7 +48,7 @@ describe("escalation decision replies (5.1)", () => {
     for (const decision of ["approve", "refuse"] as const) {
       const r = await draftEmail(dec({ decision }), null);
       if (!r.ok) throw new Error();
-      expect(r.subject).toBe("[INV-001] Update on your request");
+      expect(r.subject).toBe("[INV-001] Glowleaf collaboration"); // same subject as the whole thread
       expect(r.body).toContain("₹10,000");
       expect(r.body).toContain("confirm");
     }

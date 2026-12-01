@@ -28,6 +28,8 @@ export type DraftInput = {
   decision?: "approve" | "refuse" | "own"; // decision: what the manager chose
   ownText?: string;              // decision "own": the manager's own words
   notes?: string;                // redraft: the manager's notes (wording only)
+  threadTags?: string[];         // creator emails: every invite ID of this creator's thread, so all emails share one subject
+  creatorProposed?: boolean;     // confirm: the agreed fee is the one the creator asked for
 };
 
 export type Wording = { opening: string; closing: string };
@@ -51,14 +53,20 @@ export function subjectFor(i: DraftInput): string {
   if (i.kind === "summary") return "Creator outreach summary";
   if (i.kind === "roster_error") return "ROSTER ERROR: Creator outreach not started";
   if (i.kind === "escalation") return `ESCALATION [${i.invites[0].inviteId}]`;
-  const tag = i.invites.map((v) => `[${v.inviteId}]`).join("");
-  const text: Record<string, string> = {
-    invite: "Collaboration invitation from Glowleaf", counter: "Our best offer", clarify: "Quick question about your reply",
-    reminder: "Reminder: Glowleaf collaboration", confirm: "Confirmed: your Glowleaf collaboration",
-    thanks: "Thank you", polite_no: "Thank you for your time", holding: "We have your request",
-    decision: "Update on your request",
-  };
-  return `${tag} ${text[i.kind]}`;
+  // Every email to a creator uses the same subject, starting with all invite IDs of their thread,
+  // so the whole negotiation stays in one email conversation (PROMPT.md 4: follow-ups keep both IDs).
+  const ids = i.threadTags?.length ? i.threadTags : i.invites.map((v) => v.inviteId);
+  return `${ids.map((id) => `[${id}]`).join("")} Glowleaf collaboration`;
+}
+
+/** Agreed payment terms (decided by the manager, 2026-12-01). Code-filled; Agent R cannot change them. */
+export const PAYMENT_TERMS = "100% of the agreed fee within 7 days of the content going live, against your invoice.";
+
+/** "2026-12-20" → "20 December 2026" (unparseable dates are shown as given). */
+export function niceDate(d: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d);
+  if (!m) return d;
+  return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 }
 
 /** The fixed part. Agent R cannot change it. */
@@ -71,6 +79,24 @@ function factsFor(i: DraftInput): string {
       `Invite ID: ${v.inviteId}`, `Creator: ${i.creatorName}`, `Campaign: ${v.campaign}`,
       `Creator asked for: ${i.creatorRequest ?? ""}`, `Current offer: ${v.fee === null ? "-" : money(v.fee)}`,
     ].join("\n");
+  }
+  if (i.kind === "confirm") {
+    const terms = i.invites.map((v) => [
+      `Invite ${v.inviteId}: ${v.campaign}`,
+      `Deliverables: ${v.deliverables}`,
+      `Agreed fee: ${money(v.fee ?? 0)}`,
+      `Post by: ${niceDate(v.postDeadline)}`,
+    ].join("\n"));
+    const last = [...i.invites].sort((a, b) => a.postDeadline.localeCompare(b.postDeadline)).at(-1)!;
+    return [
+      "WHAT WE HAVE AGREED", ...terms,
+      `PAYMENT\n${PAYMENT_TERMS}`,
+      "NEXT STEPS\n" + [
+        `1. Create the content and post it on or before ${niceDate(last.postDeadline)}.`,
+        "2. Once it is live, reply to this email with the post links and your invoice.",
+        "3. We will pay within 7 days of the content going live.",
+      ].join("\n"),
+    ].join("\n\n");
   }
   const showFee = FEE_KINDS.includes(i.kind);
   return i.invites
@@ -88,7 +114,10 @@ const TEMPLATES: Record<DraftKind, Wording> = {
   counter: { opening: "Thank you for getting back to us. This is the best we can offer for this collaboration.", closing: "Please let us know if this works for you." },
   clarify: { opening: "Thanks for your reply. We were not completely sure what you meant.", closing: "Could you tell us in a line whether you would like to go ahead, and at what fee?" },
   reminder: { opening: "A gentle reminder about our collaboration offer.", closing: "Please reply when you can and let us know what you think." },
-  confirm: { opening: "Wonderful, we are happy to confirm our collaboration.", closing: "We will be in touch with next steps. Thank you!" },
+  confirm: {
+    opening: "Thank you for accepting our offer. We are delighted to confirm our collaboration on this campaign. Here is a summary of everything we have agreed, so we are both on the same page.",
+    closing: "We are really looking forward to working with you and seeing what you create. If anything is unclear, or if anything changes on your side, just reply to this email and we will sort it out.",
+  },
   thanks: { opening: "Thank you for letting us know. We understand.", closing: "We hope to work together another time." },
   polite_no: { opening: "Thank you for considering this. Unfortunately we cannot go beyond our last offer.", closing: "We appreciate your time and hope to work together another time." },
   holding: { opening: "Thank you for your reply. We have noted your request and passed it to our team.", closing: "We will get back to you soon." },
@@ -106,6 +135,11 @@ const DECISION_OPENING = {
 function templateFor(i: DraftInput): Wording {
   if (i.kind === "decision" && i.decision && i.decision !== "own")
     return { opening: DECISION_OPENING[i.decision], closing: TEMPLATES.decision.closing };
+  if (i.kind === "confirm" && i.creatorProposed)
+    return {
+      opening: "Thank you for coming back to us with your proposal. We have reviewed it and are happy to go ahead on your terms. Here is a summary of everything we have agreed, so we are both on the same page.",
+      closing: TEMPLATES.confirm.closing,
+    };
   return TEMPLATES[i.kind];
 }
 
@@ -220,7 +254,12 @@ export async function draftEmail(i: DraftInput, writer: Writer | null, strict = 
   try {
     const context = i.kind === "decision"
       ? `The manager ${i.decision === "approve" ? "APPROVED" : "REFUSED"} the creator's extra request. State that decision kindly. Do not mention any fee. In the closing, ask them to reply to confirm they are happy to go ahead at the fee shown.`
-      : undefined;
+      : i.kind === "confirm"
+        ? `This confirms the deal. ${i.creatorProposed ? "The creator proposed a different fee and we have reviewed it and are happy to go ahead with their proposal." : "The creator accepted our offer."} ` +
+          "Opening (2 sentences): sound warm, professional and decisive, like we thought it through and are glad to go ahead; say a summary of what we agreed follows. " +
+          "Closing (1-2 sentences): say we look forward to working with them, and that they can reply to this email with any questions. " +
+          "The agreed terms, payment terms and next steps are added by the app; do not restate them or mention any number or date."
+        : undefined;
     const w = parseWording(
       await writer.write({
         kind: i.kind, audience: isManager(i.kind) ? "manager" : "creator", creatorName: i.creatorName,

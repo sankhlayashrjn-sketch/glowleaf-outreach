@@ -27,6 +27,10 @@ let cid = 0;
 const st = async (id: string) => (await loadInvites(cid)).find((i) => i.inviteId === id)!;
 const tick = (min: number) => { offsetMin = min; return advanceOverdue(deps, cid); };
 const count = (s: string) => sent.filter((m) => m.subject.includes(s)).length;
+// Emails of one kind for one invite, from the outbox (all creator emails now share one subject).
+const mails = async (id: string, kind: string) =>
+  (await sql()`SELECT body FROM emails WHERE campaign_id = ${cid} AND kind = ${kind} AND ${id} = ANY(string_to_array(invite_id, ','))`) as { body: string }[];
+
 
 describe.skipIf(!process.env.DATABASE_URL)("live time", () => {
   beforeAll(async () => {
@@ -62,12 +66,12 @@ describe.skipIf(!process.env.DATABASE_URL)("live time", () => {
 
   it("one reminder per waiting point, never twice", async () => {
     await tick(31);
-    expect(count("[INV-007] Reminder")).toBe(1);
-    expect(count("[INV-008] Reminder")).toBe(1);
-    expect(sent.find((m) => m.subject.startsWith("[INV-008] Reminder"))!.text).toContain("₹13,000"); // reminds the counter (max)
+    expect(await mails("INV-007", "reminder")).toHaveLength(1);
+    expect(await mails("INV-008", "reminder")).toHaveLength(1);
+    expect((await mails("INV-008", "reminder"))[0].body).toContain("₹13,000"); // reminds the counter (max)
     await tick(45);
     await Promise.all([tick(46), tick(46)]); // two requests at once
-    expect(count("Reminder")).toBe(2);
+    expect((await sql()`SELECT 1 FROM emails WHERE campaign_id = ${cid} AND kind = 'reminder'`).length).toBe(2);
   }, 120000);
 
   it("no summary while invites are still open", async () => {

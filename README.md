@@ -25,6 +25,14 @@ clearly accounted for.
    INV-002 | DECLINED | -
    ```
 
+**One conversation per creator.** Every email to a creator uses the same subject, starting with all their invite IDs
+(e.g. `[INV-001] Glowleaf collaboration`, or `[INV-002][INV-013] …` for a creator invited twice), and with Gmail connected
+follow-ups are sent as replies in the same thread.
+
+**Confirmation email.** When a deal is confirmed the creator gets the agreed terms (deliverables, agreed fee, post-by date),
+the payment terms (*100% of the agreed fee within 7 days of the content going live, against your invoice*) and next steps.
+These parts are filled in by code; Agent R only writes the opening and closing.
+
 ## Negotiation rules (exact)
 
 `standard` = standard_fee, `max` = max_fee.
