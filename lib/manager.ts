@@ -2,6 +2,8 @@
 import { draftEmail, type DraftInput } from "./drafter";
 import { afterManualSend, dispatch, lessonsFor, loadCreators, loadInvites, prepare, saveInvite, type Deps } from "./engine";
 import { sendReviewed } from "./outbox";
+import { decisionTerms } from "./rules";
+export { decisionTerms }; // kept here too for existing imports
 import { ensureSchema, sql } from "./schema";
 
 export type Result = { ok: true; [k: string]: unknown } | { ok: false; error: string; status?: number };
@@ -14,25 +16,6 @@ export type Decision = "approve" | "refuse" | "own";
  * Approve request / Refuse request / Write my own reply. Agent R drafts the reply from the decision,
  * code checks it, and the invite continues under the same fee rules (a deal still needs a clear yes to a fee).
  */
-/**
- * What the decision reply offers. Approve: a requested later posting date is accepted; a requested fee within
- * the max is accepted (deal confirmed); a fee above the max gets our maximum budget instead (never above it).
- * Refuse / own words: the posting date stays; the fee follows the same rules. Pure code; tested.
- */
-export function decisionTerms(
-  inv: { postDeadline: string; currentOffer: number; requestedFee: number | null; requestedPostDate: string | null },
-  max: number, decision: Decision,
-): { postDeadline: string; fee: number; feeIsMax: boolean; confirmNow: boolean; dateChanged: boolean } {
-  const dateChanged = decision === "approve" && !!inv.requestedPostDate && inv.requestedPostDate !== inv.postDeadline;
-  const postDeadline = dateChanged ? inv.requestedPostDate! : inv.postDeadline;
-  const asked = inv.requestedFee;
-  if (asked !== null && asked > 0) {
-    if (asked > max) return { postDeadline, fee: max, feeIsMax: true, confirmNow: false, dateChanged };
-    return { postDeadline, fee: asked, feeIsMax: false, confirmNow: decision === "approve", dateChanged };
-  }
-  return { postDeadline, fee: inv.currentOffer, feeIsMax: false, confirmNow: false, dateChanged }; // no fee asked: current offer stands
-}
-
 export async function decideEscalation(
   deps: Deps, o: { campaignId: number; inviteId: string; decision: Decision; text?: string },
 ): Promise<Result> {

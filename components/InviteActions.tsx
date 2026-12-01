@@ -3,8 +3,9 @@ import { useState } from "react";
 import { call, Feedback, useAction } from "./actions";
 
 /** Escalation decision: Approve request / Refuse request / Write my own reply (PROMPT.md 5.1). */
-export function EscalationDecision({ campaignId, inviteId, request, note }: {
+export function EscalationDecision({ campaignId, inviteId, request, note, outcome }: {
   campaignId: number; inviteId: string; request?: string; note?: string;
+  outcome?: { asked: string[]; approve: string; refuse: string };
 }) {
   const { busy, error, note: done, run } = useAction();
   const [own, setOwn] = useState(false);
@@ -19,6 +20,18 @@ export function EscalationDecision({ campaignId, inviteId, request, note }: {
         <div className="alert warn" style={{ marginBottom: 12 }}>
           <strong>What the creator asked for:</strong> {note || ""}
           {request && <div className="prewrap muted" style={{ marginTop: 6 }}>“{request}”</div>}
+        </div>
+      )}
+      {outcome && (
+        <div className="decision-preview">
+          {outcome.asked.length > 0 && <><b>They asked for</b><ul>{outcome.asked.map((a) => <li key={a}>{a}</li>)}</ul></>}
+          <b>What each decision sends</b>
+          <ul>
+            <li><b>Approve:</b> {outcome.approve}</li>
+            <li><b>Refuse:</b> {outcome.refuse}</li>
+            <li><b>Write my own reply:</b> your words, with the current terms.</li>
+          </ul>
+          <span className="muted">Nothing has been sent to the creator yet.</span>
         </div>
       )}
       <div className="row-actions" style={{ marginTop: 0 }}>

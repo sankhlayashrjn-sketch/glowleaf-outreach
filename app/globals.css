@@ -320,3 +320,8 @@ textarea.input { resize: vertical; min-height: 120px; line-height: 1.55; font-si
   .topbar .pillbar { display: none; }
   .ring { width: 180px; height: 180px; }
 }
+
+/* escalation panel: what was asked and what each decision sends */
+.decision-preview { font-size: 13.5px; line-height: 1.5; margin: 0 0 12px; padding: 12px 14px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line); }
+.decision-preview ul { margin: 4px 0 10px; padding-left: 18px; }
+.decision-preview li + li { margin-top: 2px; }

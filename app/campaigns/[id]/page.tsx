@@ -5,6 +5,7 @@ import { DbProblem, Screen } from "@/components/Screen";
 import { Icon } from "@/components/icons";
 import { campaignView, dbProblem } from "@/lib/queries";
 import { stageOf, type Stage } from "@/lib/stage";
+import { escalationLines } from "@/lib/drafter";
 import { getWaits } from "@/lib/store";
 
 /** The stage line under a status chip, with a link to the next step. */
@@ -113,7 +114,9 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
                 </span>
                 {i.status === "ESCALATED" && !i.copyOf && !campaign.archived_at && (
                   <div id={`decide-${i.inviteId}`} className="anchor" style={{ gridColumn: "1 / -1" }}>
-                    <EscalationDecision campaignId={id} inviteId={i.inviteId} request={r?.body} note={r?.note} />
+                    <EscalationDecision campaignId={id} inviteId={i.inviteId} request={r?.body} note={r?.note}
+                      outcome={c ? escalationLines({ requestedFee: i.requestedFee, requestedPostDate: i.requestedPostDate, postDeadline: i.postDeadline,
+                        currentOffer: i.currentOffer, standard: c.standard, max: c.max }) : undefined} />
                   </div>
                 )}
               </div>

@@ -64,3 +64,11 @@ write("err_no_invitations", { i: [] });
 // several problems at once: all must be reported
 write("err_multiple", { c: withCre(0, 4, -5), i: withInv(2, 1, "C999").map((r, k) => (k === 1 ? [...r.slice(0, 5), ""] : r)) });
 fs.writeFileSync("samples/err_not_excel.xlsx", "this is not an excel file");
+// Every template field must be filled, emails must be valid, creator IDs unique (manager's rule, 2026-12-01)
+write("err_blank_name", { c: withCre(1, 1, "") });
+write("err_blank_niche", { c: withCre(2, 3, "") });
+write("err_invalid_email", { c: withCre(3, 2, "kabir.singh at example") });
+write("err_duplicate_creator_id", { c: [...creators, ["C001", "Riya Again", "riya2@example.com", "Skincare", 10000, 14000]] });
+write("err_blank_campaign", { i: withInv(3, 2, "") });
+write("err_blank_deliverables", { i: withInv(4, 3, "") });
+write("err_invalid_manager_email", { i: withInv(5, 5, "manager@") });

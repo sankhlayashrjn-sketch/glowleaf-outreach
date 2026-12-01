@@ -122,7 +122,7 @@ async function threadTagsFor(campaignId: number, creatorId: string): Promise<str
 /** Agent R drafts (code checks it). Returns null if the draft is blocked; with `strict`, the reason. */
 export async function prepare(
   deps: Deps, kind: DraftKind, c: Cre, items: Item[], to: string,
-  extra: Partial<Pick<DraftInput, "creatorRequest" | "decision" | "ownText" | "creatorProposed" | "approvedChange" | "feeIsMax">> = {}, strict = false,
+  extra: Partial<Pick<DraftInput, "creatorRequest" | "ask" | "decision" | "ownText" | "creatorProposed" | "approvedChange" | "feeIsMax">> = {}, strict = false,
 ): Promise<Prepared | { blocked: string } | null> {
   const input: DraftInput = {
     kind, creatorName: c.name, optedOut: isManagerKind(kind) ? false : c.optedOut,
@@ -314,7 +314,9 @@ export async function processReply(
   // Escalations: tell the manager. The creator hears back once the manager decides.
   for (const { inv, c, d } of decided) {
     if (!d.escalate) continue;
-    const p = await prepare(deps, "escalation", c, [{ inv, fee: inv.currentOffer }], inv.managerEmail, { creatorRequest: text });
+    const ask = { requestedFee: inv.requestedFee, requestedPostDate: inv.requestedPostDate, postDeadline: inv.postDeadline,
+      currentOffer: inv.currentOffer, standard: c.standard, max: c.max };
+    const p = await prepare(deps, "escalation", c, [{ inv, fee: inv.currentOffer }], inv.managerEmail, { creatorRequest: text, ask });
     if (p) await dispatch(deps, p).catch(() => {});
   }
   return { ok: true, routes };

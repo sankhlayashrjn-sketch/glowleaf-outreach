@@ -67,7 +67,8 @@ export function UploadForm() {
 
       {result && !result.ok && (
         <div className="alert err toast" role="alert">
-          <strong>Outreach not started. Nothing was sent to any creator.</strong>
+          <strong>Outreach not started. Nothing was sent to any creator.</strong>{" "}
+          {result.errors.length > 1 ? `${result.errors.length} problems found in the file; fix all of them and upload again:` : "Fix this and upload again:"}
           <ul>{result.errors.map((e, i) => <ErrorItem key={i} text={e} />)}</ul>
         </div>
       )}

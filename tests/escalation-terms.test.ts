@@ -49,6 +49,22 @@ describe("the decision email states the approved terms", () => {
   });
 });
 
+describe("the escalation email tells the manager exactly what each decision sends", () => {
+  it("Yash: asked date + fee above max", async () => {
+    const r = await draftEmail({ kind: "escalation", creatorName: "Yash", optedOut: false, creatorRequest: "need till 25th December, 16,000",
+      invites: [{ inviteId: "INV-002", campaign: "Health Campaign", deliverables: "2 Reel & 2 stories", postDeadline: "2026-12-20", max: 15000, fee: 12000 }],
+      ask: { requestedFee: 16000, requestedPostDate: "2026-12-25", postDeadline: "2026-12-20", currentOffer: 12000, standard: 12000, max: 15000 } }, null);
+    if (!r.ok) throw new Error();
+    for (const s of [
+      "A later posting date: 25 December 2026 (now 20 December 2026)",
+      "A fee of ₹16,000 (standard ₹12,000, max ₹15,000), above the max",
+      "Approve: we accept posting by 25 December 2026; we offer our maximum budget of ₹15,000, and the creator confirms.",
+      "Refuse: the posting date stays 20 December 2026; we offer our maximum budget of ₹15,000, and the creator confirms.",
+      "Nothing has been sent to the creator yet"]) expect(r.body).toContain(s);
+    expect(r.subject).toBe("ESCALATION [INV-002]");
+  });
+});
+
 describe("a new posting date always reaches the manager", () => {
   const r = (o: Partial<Reading>): Reading => ({ intent: "counter", fee: 16000, extraTerms: [], coveredByDeliverables: false, requestedPostDate: "2026-12-25", ...o });
   const s = newInvite(12000, 15000);

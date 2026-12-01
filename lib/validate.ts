@@ -17,6 +17,7 @@ const INVITE_COLS = ["invite_id", "creator_id", "campaign", "deliverables", "pos
 
 const norm = (s: unknown) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
 const text = (v: unknown) => (v == null ? "" : String(v).trim());
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Today's date (YYYY-MM-DD) in India time. */
 export function todayIST(now = new Date()): string {
@@ -109,7 +110,7 @@ export function validateUpload(buf: Uint8Array | null, campaignDate?: string | n
 
   // Manager emails for the error email: any non-blank address that contains "@".
   if (is) {
-    managerEmails = [...new Set(is.rows.map((r) => text(r.manager_email)).filter((e) => e.includes("@")))];
+    managerEmails = [...new Set(is.rows.map((r) => text(r.manager_email)).filter((e) => EMAIL.test(e)))];
   }
   if (!cs || !is) return { ok: false, errors, managerEmails };
 
@@ -119,6 +120,13 @@ export function validateUpload(buf: Uint8Array | null, campaignDate?: string | n
     const id = text(r.creator_id);
     const label = `Creators row ${n}${id ? ` (${id})` : ""}`;
     if (!id) { errors.push(`${label}: creator_id is blank.`); return; }
+    if (creators.has(id)) errors.push(`${label}: creator_id ${id} appears more than once on the Creators sheet.`);
+    // Every field in the template must be filled (manager's rule, 2026-12-01).
+    if (!text(r.name)) errors.push(`${label}: name is blank.`);
+    const email = text(r.email);
+    if (!email) errors.push(`${label}: email is blank.`);
+    else if (!EMAIL.test(email)) errors.push(`${label}: email "${email}" is not a valid email address.`);
+    if (!text(r.niche)) errors.push(`${label}: niche is blank.`);
     const std = parseFee(r.standard_fee), max = parseFee(r.max_fee);
     if (std === null || std < 0) errors.push(`${label}: standard_fee must be a number that is not negative.`);
     if (max === null || max < 0) errors.push(`${label}: max_fee must be a number that is not negative.`);
@@ -143,14 +151,19 @@ export function validateUpload(buf: Uint8Array | null, campaignDate?: string | n
 
     const cid = text(r.creator_id);
     const creator = creators.get(cid);
-    if (!creator) errors.push(`${label}: creator ${cid || "(blank)"} is not on the Creators sheet.`);
-    else if (!creator.email) errors.push(`${label}: creator ${cid} has a blank email on the Creators sheet.`);
+    if (!cid) errors.push(`${label}: creator_id is blank.`);
+    else if (!creator) errors.push(`${label}: creator ${cid} is not on the Creators sheet.`);
+
+    if (!text(r.campaign)) errors.push(`${label}: campaign is blank.`);
+    if (!text(r.deliverables)) errors.push(`${label}: deliverables is blank.`);
 
     const mgr = text(r.manager_email);
     if (!mgr) errors.push(`${label}: manager_email is blank.`);
+    else if (!EMAIL.test(mgr)) errors.push(`${label}: manager_email "${mgr}" is not a valid email address.`);
 
     const dl = parseDate(r.post_deadline);
-    if (!dl) errors.push(`${label}: post_deadline is not a valid date.`);
+    if (text(r.post_deadline) === "") errors.push(`${label}: post_deadline is blank.`);
+    else if (!dl) errors.push(`${label}: post_deadline is not a valid date.`);
     else if (dl < today) errors.push(`${label}: post_deadline ${dl} has already passed.`);
 
     const campaign = text(r.campaign), deliverables = text(r.deliverables);

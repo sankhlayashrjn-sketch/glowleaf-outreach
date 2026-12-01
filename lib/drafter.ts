@@ -2,7 +2,7 @@
 // Code builds the subject and the fixed facts (invite IDs, fees, deliverables, deadline, summary lines).
 // The model writes only an opening and a closing paragraph. Code then checks the whole draft; any failure,
 // or any model error, falls back to a plain standard template.
-import type { EmailKind } from "./rules";
+import { decisionTerms, type EmailKind } from "./rules";
 
 // decision: reply to the creator after the manager decides on an escalation (PROMPT.md 5.1)
 export type DraftKind = EmailKind | "decision" | "escalation" | "summary" | "roster_error";
@@ -23,6 +23,7 @@ export type DraftInput = {
   invites: InviteFacts[];
   lessons?: string[];            // wording-only lessons for this email type
   creatorRequest?: string;       // escalation: what the creator asked for
+  ask?: EscalationAsk;           // escalation: structured ask, to say exactly what each decision sends
   summaryLines?: string[];       // summary: exact lines
   errors?: string[];             // roster_error
   decision?: "approve" | "refuse" | "own"; // decision: what the manager chose
@@ -61,6 +62,32 @@ export function subjectFor(i: DraftInput): string {
   return `${ids.map((id) => `[${id}]`).join("")} Glowleaf collaboration`;
 }
 
+/** What the creator asked, for an escalation (saved at escalation time). */
+export type EscalationAsk = {
+  requestedFee: number | null; requestedPostDate: string | null;
+  postDeadline: string; currentOffer: number; standard: number; max: number;
+};
+
+/** One line saying what a decision will send. Uses the same rules as the real reply (decisionTerms). */
+function outcome(a: EscalationAsk, d: "approve" | "refuse"): string {
+  const t = decisionTerms(a, a.max, d);
+  const date = t.dateChanged ? `we accept posting by ${niceDate(t.postDeadline)}` : `the posting date stays ${niceDate(t.postDeadline)}`;
+  const fee = t.confirmNow ? `the deal is confirmed at ${money(t.fee)}`
+    : t.feeIsMax ? `we offer our maximum budget of ${money(t.fee)}, and the creator confirms`
+    : `we offer ${money(t.fee)}, and the creator confirms`;
+  return `${date}; ${fee}.`;
+}
+
+/** Plain-words lines: what the creator asked, and exactly what Approve / Refuse will send. */
+export function escalationLines(a: EscalationAsk): { asked: string[]; approve: string; refuse: string } {
+  const asked: string[] = [];
+  if (a.requestedPostDate && a.requestedPostDate !== a.postDeadline)
+    asked.push(`A later posting date: ${niceDate(a.requestedPostDate)} (now ${niceDate(a.postDeadline)})`);
+  if (a.requestedFee !== null)
+    asked.push(`A fee of ${money(a.requestedFee)} (standard ${money(a.standard)}, max ${money(a.max)})${a.requestedFee > a.max ? ", above the max" : ""}`);
+  return { asked, approve: outcome(a, "approve"), refuse: outcome(a, "refuse") };
+}
+
 /** Agreed payment terms (decided by the manager, 2026-12-01). Code-filled; Agent R cannot change them. */
 export const PAYMENT_TERMS = "100% of the agreed fee within 7 days of the content going live, against your invoice.";
 
@@ -77,10 +104,17 @@ function factsFor(i: DraftInput): string {
   if (i.kind === "roster_error") return (i.errors ?? []).map((e) => `- ${e}`).join("\n");
   if (i.kind === "escalation") {
     const v = i.invites[0];
-    return [
+    const lines = [
       `Invite ID: ${v.inviteId}`, `Creator: ${i.creatorName}`, `Campaign: ${v.campaign}`,
       `Creator asked for: ${i.creatorRequest ?? ""}`, `Current offer: ${v.fee === null ? "-" : money(v.fee)}`,
-    ].join("\n");
+    ];
+    if (i.ask) {
+      const e = escalationLines(i.ask);
+      if (e.asked.length) lines.push("", "WHAT THEY ASKED", ...e.asked.map((x) => `- ${x}`));
+      lines.push("", "WHAT EACH DECISION SENDS", `- Approve: ${e.approve}`, `- Refuse: ${e.refuse}`,
+        "- Write my own reply: your words, with the current terms.", "", "Nothing has been sent to the creator yet; they hear back once you decide.");
+    }
+    return lines.join("\n");
   }
   if (i.kind === "counter") {
     // The creator asked for more than the approved max: state our maximum budget plainly, with what it covers.

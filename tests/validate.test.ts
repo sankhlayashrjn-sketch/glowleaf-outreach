@@ -35,7 +35,7 @@ describe("every error case", () => {
   it("missing sheet", () => expect(errs("err_missing_creators_sheet")).toContain('"Creators" sheet is missing'));
   it("missing column", () => expect(errs("err_missing_column")).toContain("email"));
   it("unknown creator", () => expect(errs("err_unknown_creator")).toContain("Invitations row 4 (INV-003): creator C999 is not on the Creators sheet."));
-  it("blank creator email", () => expect(errs("err_blank_creator_email")).toContain("blank email"));
+  it("blank creator email", () => expect(errs("err_blank_creator_email")).toContain("Creators row 2 (C001): email is blank."));
   it("blank manager email", () => expect(errs("err_blank_manager_email")).toContain("manager_email is blank"));
   it("duplicate invite id", () => expect(errs("err_duplicate_invite_id")).toContain("used more than once"));
   it("negative fee", () => expect(errs("err_negative_fee")).toContain("standard_fee"));
@@ -44,6 +44,13 @@ describe("every error case", () => {
   it("past deadline", () => expect(errs("err_past_deadline")).toContain("already passed"));
   it("bad deadline", () => expect(errs("err_bad_deadline")).toContain("not a valid date"));
   it("no invitation rows", () => expect(errs("err_no_invitations")).toContain("no rows"));
+  it("blank name", () => expect(errs("err_blank_name")).toContain("Creators row 3 (C002): name is blank."));
+  it("blank niche", () => expect(errs("err_blank_niche")).toContain("Creators row 4 (C003): niche is blank."));
+  it("invalid creator email", () => expect(errs("err_invalid_email")).toContain('Creators row 5 (C004): email "kabir.singh at example" is not a valid email address.'));
+  it("duplicate creator_id", () => expect(errs("err_duplicate_creator_id")).toContain("creator_id C001 appears more than once"));
+  it("blank campaign", () => expect(errs("err_blank_campaign")).toContain("Invitations row 5 (INV-004): campaign is blank."));
+  it("blank deliverables", () => expect(errs("err_blank_deliverables")).toContain("Invitations row 6 (INV-005): deliverables is blank."));
+  it("invalid manager email", () => expect(errs("err_invalid_manager_email")).toContain('manager_email "manager@" is not a valid email address.'));
   it("past campaign date uses the exact message", () => {
     expect(errs("valid", "2026-11-01")).toContain(
       "This campaign date has already passed.\nYou entered 2026-11-01, which is in the past, so this looks like a campaign that has already happened. We haven't contacted any creators. Please check the date and enter the correct campaign date to continue.",
